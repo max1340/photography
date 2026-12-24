@@ -1,0 +1,128 @@
+// Действия админки. Каждое возвращает список изменений { 'путь/в/базе': значение }, null значит удалить.
+// Сами ничего не записывают и состояние не меняют. Проверяются в tests/ops.test.mjs
+
+export function applyUpdates(state, updates) {
+  const next = { ...state };
+  for (const [path, value] of Object.entries(updates)) {
+    const keys = path.split('/'), last = keys.pop();
+    let node = next;
+    for (const key of keys) node = node[key] = { ...node[key] };
+    if (value === null) delete node[last]; else node[last] = value;
+  }
+  return next;
+}
+
+export const invert = (state, updates) => Object.fromEntries(
+  Object.keys(updates).map(path => [path, path.split('/').reduce((v, key) => v?.[key], state) ?? null]));
+
+/* ---------- помощники ---------- */
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const homeOf = state => state.site?.home ?? [];
+const placeOf = (state, id) => (state.photos?.[id] ? 'photos' : state.hidden?.[id] ? 'hidden' : null);
+
+export function countPhotos(state) {
+  const list = Object.values(state.photos ?? {}), counts = { all: list.length };
+  for (const s of state.site?.sections ?? []) counts[s.id] = list.filter(p => p.sections?.[s.id]).length;
+  return counts;
+}
+
+// Числа для меню и главной записываются вместе с действием, поэтому не расходятся с фото
+function withCounts(state, updates) {
+  const counts = countPhotos(applyUpdates(state, updates));
+  return same(counts, state.site?.counts) ? updates : { ...updates, 'site/counts': counts };
+}
+
+function eachPhoto(state, ids, change) {
+  const updates = {};
+  for (const id of ids) {
+    const place = placeOf(state, id);
+    if (place) updates[`${place}/${id}`] = change(state[place][id]);
+  }
+  return updates;
+}
+
+function setSection(photo, sectionId, on) {
+  const { [sectionId]: _, ...sections } = photo.sections ?? {}, { sections: __, ...rest } = photo;
+  if (on) sections[sectionId] = true;
+  return Object.keys(sections).length ? { ...rest, sections } : rest;
+}
+
+/* ---------- фото ---------- */
+export const addHidden = (state, photos) => Object.fromEntries(photos.map(p => [`hidden/${p.id}`, p]));
+
+function move(state, ids, from, to) {
+  const updates = {};
+  for (const id of ids) {
+    if (!state[from]?.[id]) continue;
+    updates[`${from}/${id}`] = null;
+    updates[`${to}/${id}`] = state[from][id];
+  }
+  return updates;
+}
+function withoutHome(state, ids, updates) {
+  const home = homeOf(state).filter(id => !ids.includes(id));
+  return home.length === homeOf(state).length ? updates : { ...updates, 'site/home': home };
+}
+
+export const publish = (state, ids) => withCounts(state, move(state, ids, 'hidden', 'photos'));
+export const unpublish = (state, ids) => withCounts(state, withoutHome(state, ids, move(state, ids, 'photos', 'hidden')));
+export const removePhotos = (state, ids) => withCounts(state, withoutHome(state, ids, eachPhoto(state, ids, () => null)));
+export const savePhoto = (state, photo) => withCounts(state, eachPhoto(state, [photo.id], () => photo));
+
+export const toggleSection = (state, ids, sectionId, on) =>
+  withCounts(state, eachPhoto(state, ids, p => setSection(p, sectionId, on)));
+
+export const setYear = (state, ids, year) =>
+  eachPhoto(state, ids, p => ({ ...p, date: new Date(p.date).setUTCFullYear(year) }));
+
+/* ---------- главная ---------- */
+export function addToHome(state, ids) {
+  const home = homeOf(state), fresh = ids.filter(id => placeOf(state, id) && !home.includes(id));
+  if (!fresh.length) return {};
+  return withCounts(state, { ...move(state, fresh, 'hidden', 'photos'), 'site/home': [...home, ...fresh] });
+}
+export const removeFromHome = (state, ids) => withoutHome(state, ids, {});
+
+export function moveHome(state, id, step) {
+  const home = [...homeOf(state)], from = home.indexOf(id), to = from + step;
+  if (from < 0 || to < 0 || to >= home.length) return {};
+  [home[from], home[to]] = [home[to], home[from]];
+  return { 'site/home': home };
+}
+
+/* ---------- разделы ---------- */
+export function saveSections(state, sections) {
+  const keep = new Set(sections.map(s => s.id)), updates = { 'site/sections': sections };
+  for (const place of ['photos', 'hidden']) {
+    for (const p of Object.values(state[place] ?? {})) {
+      const gone = Object.keys(p.sections ?? {}).filter(id => !keep.has(id));
+      if (gone.length) updates[`${place}/${p.id}`] = gone.reduce((q, id) => setSection(q, id, false), p);
+    }
+  }
+  return withCounts(state, updates);
+}
+
+/* ---------- бэкап ---------- */
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+export function validateBackup(data) {
+  const errors = [];
+  if (!isObject(data)) errors.push('Это не бэкап сайта');
+  else if (data.version !== 2) errors.push('Бэкап другой версии, этот файл не подходит');
+  else {
+    if (!isObject(data.site)) errors.push('В файле нет настроек сайта');
+    for (const place of ['photos', 'hidden']) {
+      for (const [id, p] of Object.entries(data[place] ?? {})) {
+        if (!p || p.id !== id || !/^[\w-]+$/.test(id)) errors.push(`Фото «${id}»: неверный номер`);
+        else if (typeof p.url !== 'string' || !p.url) errors.push(`Фото «${id}»: нет адреса картинки`);
+        else if (!(p.w > 0) || !(p.h > 0)) errors.push(`Фото «${id}»: нет размеров`);
+        else if (!Number.isFinite(p.date)) errors.push(`Фото «${id}»: нет даты`);
+        if (place === 'hidden' && data.photos?.[id]) errors.push(`Фото «${id}» записано дважды`);
+      }
+    }
+    for (const id of data.site?.home ?? []) if (!data.photos?.[id]) errors.push(`На главной стоит фото «${id}», которого нет`);
+    for (const key of ['posts_ru', 'posts_en']) if (data[key] != null && !isObject(data[key])) errors.push('Записи журнала повреждены');
+  }
+  const extra = errors.length - 5;
+  return { ok: !errors.length, errors: extra > 0 ? [...errors.slice(0, 5), `И ещё ошибок: ${extra}`] : errors };
+}
