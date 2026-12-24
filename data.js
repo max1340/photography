@@ -19,7 +19,4 @@ export function createReader(base) {
   };
 }
 
-// На своём компьютере адрес базы можно подменить для проверок, на настоящем сайте подмена не действует
-export const isLocal = ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname);
-export const dbUrl = (isLocal && localStorage.getItem('db')) || DB_URL;
-export const db = createReader(dbUrl);
+export const db = createReader(DB_URL);

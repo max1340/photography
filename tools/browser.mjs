@@ -11,14 +11,16 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 export const wait = ms => new Promise(done => setTimeout(done, ms));
 
-export async function startSite(port = 0) {
+// dbUrl подменяет адрес базы в config.js на лету, сам файл не меняется
+export async function startSite({ port = 0, dbUrl } = {}) {
   const server = http.createServer(async (req, res) => {
     let name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (name.endsWith('/')) name += 'index.html';
     const file = path.join(ROOT, name), type = TYPES[path.extname(file)];
     try {
       if (!type || !file.startsWith(ROOT + path.sep)) throw new Error('нет');
-      const body = await fs.readFile(file);
+      let body = await fs.readFile(file, 'utf8');
+      if (dbUrl && name === '/config.js') body = body.replace(/export const DB_URL = .*/, `export const DB_URL = '${dbUrl}';`);
       res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store' }).end(body);
     } catch { res.writeHead(404).end(); }
   });
@@ -31,7 +33,7 @@ export async function startSite(port = 0) {
 
 export async function startEdge() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'mphoto-edge-'));
-  const edge = spawn(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+  const edge = spawn(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--host-resolver-rules=MAP mphoto.example 127.0.0.1',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
   let port;
   for (let i = 0; i < 100 && !port; i++) {
@@ -62,7 +64,7 @@ export async function startEdge() {
       else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/fonts\.g/.test(m.params.entry.url ?? '')) errors.push(`${m.params.entry.text} ${m.params.entry.url ?? ''}`);
       else if (m.method === 'Page.javascriptDialogOpening') {
         dialogs.push(m.params.message);
-        send('Page.handleJavaScriptDialog', { accept: page.acceptDialogs });
+        send('Page.handleJavaScriptDialog', { accept: page.acceptDialogs, promptText: page.promptText });
       }
     };
     await Promise.all(['Runtime.enable', 'Page.enable', 'Log.enable', 'Page.bringToFront'].map(m => send(m)));
@@ -71,7 +73,7 @@ export async function startEdge() {
     if (before) await send('Page.addScriptToEvaluateOnNewDocument', { source: before });
 
     const page = {
-      errors, dialogs, send, width, height, acceptDialogs: true,
+      errors, dialogs, send, width, height, acceptDialogs: true, promptText: '',
       async goto(url) {
         const load = new Promise(done => { loaded = done; });
         // Смена одного только хвоста адреса страницу не перезагружает, поэтому сначала пустая

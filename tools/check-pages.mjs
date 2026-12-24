@@ -6,15 +6,16 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { startFakeDb } from './fake-db.mjs';
 import { startEdge, startSite } from './browser.mjs';
+import { addAdminChecks } from './check-admin.mjs';
 
 const args = process.argv.slice(2), option = name => args.find(a => a.startsWith(`--${name}=`))?.split('=')[1];
-const MODES = ['seed', 'big', 'down', 'empty'], mode = args.find(a => MODES.includes(a));
+const MODES = ['seed', 'big', 'down', 'empty', 'admin', 'admin-big'], mode = args.find(a => MODES.includes(a));
 if (!mode) await runAll();
-const checks = { seed: [], big: [], down: [], empty: [] };
+const checks = Object.fromEntries(MODES.map(m => [m, []]));
 const check = (modes, name, fn) => modes.split(' ').forEach(m => checks[m].push({ name, fn }));
 
 async function runAll() {
-  const parts = [['seed', '--part=1/2'], ['seed', '--part=2/2'], ['big'], ['down'], ['empty']];
+  const parts = [['seed', '--part=1/2'], ['seed', '--part=2/2'], ['big'], ['down'], ['empty'], ['admin', '--part=1/2'], ['admin', '--part=2/2'], ['admin-big']];
   const codes = await Promise.all(parts.map(part => new Promise(done => {
     let out = '';
     const child = spawn(process.execPath, [process.argv[1], ...part, ...args]);
@@ -29,15 +30,15 @@ async function runAll() {
 let db, site, edge, page;
 const PHONE = 360, DESK = 1440;
 
-async function open(address, { width = DESK, lang = 'ru', height } = {}) {
+async function open(address, { width = DESK, lang = 'ru', height, wait = true } = {}) {
   await page?.close();
   page = await edge.openPage({
     width, height: height ?? (width < 700 ? 740 : 900),
-    before: `if (location.protocol === 'http:') { localStorage.setItem('db', ${JSON.stringify(db.url)});
+    before: `if (location.protocol === 'http:') {
       if (!sessionStorage.getItem('начато')) { sessionStorage.setItem('начато', '1'); localStorage.setItem('site_lang', '${lang}'); } }`
   });
-  await page.goto(`${site.url}/${address}`);
-  await ready();
+  await page.goto(address.startsWith('http') ? address : `${site.url}/${address}`);
+  if (wait) await ready();
 }
 const ready = () => page.until('страница загрузилась', () => document.readyState === 'complete' && document.querySelector('main') && !document.querySelector('main[aria-busy]'));
 
@@ -303,11 +304,14 @@ check('down', '«Обновить» загружает фото, когда ба
   }
 });
 
+addAdminChecks(check, { get page() { return page; }, get site() { return site; }, open, healthy, text, count });
+
 /* ---------- запуск ---------- */
 const only = option('only'), shots = option('shots');
 const [part, parts] = (option('part') ?? '1/1').split('/').map(Number);
 const list = checks[mode].filter((c, i) => (!only || c.name.includes(only)) && i % parts === part - 1);
-[db, site, edge] = await Promise.all([startFakeDb({ mode, port: 0 }), startSite(), startEdge()]);
+db = await startFakeDb({ mode: mode.replace('admin-', '').replace('admin', 'seed'), port: 0 });
+[site, edge] = await Promise.all([startSite({ dbUrl: db.url }), startEdge()]);
 let failed = 0;
 for (const [i, { name, fn }] of list.entries()) {
   const t = Date.now();

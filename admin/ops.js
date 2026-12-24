@@ -1,5 +1,9 @@
 // Действия админки. Каждое возвращает список изменений { 'путь/в/базе': значение }, null значит удалить.
-// Сами ничего не записывают и состояние не меняют. Проверяются в tests/ops.test.mjs
+// Сами ничего не записывают и состояние не меняют. Проверяются в tests/ops.test.mjs и tests/edit.test.mjs
+import { normUrl, postDate } from '../lib.js';
+
+// Всё, что хранится в базе. Бэкап и админка читают один и тот же список
+export const PARTS = ['photos', 'hidden', 'site', 'posts_ru', 'posts_en'];
 
 export function applyUpdates(state, updates) {
   const next = { ...state };
@@ -100,6 +104,58 @@ export function saveSections(state, sections) {
     }
   }
   return withCounts(state, updates);
+}
+
+// Правка в окне «Изменить». day: '2024-05-12' или пусто, тогда дата прежняя
+export function editPhoto(photo, { title, place, text, day, sections = [] }) {
+  const { title: _t, place: _p, text: _x, sections: _s, ...next } = photo;
+  for (const [key, field] of Object.entries({ title, place, text })) {
+    const filled = Object.entries(field ?? {}).map(([lang, value]) => [lang, String(value ?? '').trim()]).filter(([, value]) => value);
+    if (filled.length) next[key] = Object.fromEntries(filled);
+  }
+  if (sections.length) next.sections = Object.fromEntries(sections.map(id => [id, true]));
+  const start = Date.parse(`${day}T00:00:00Z`), oneDay = 86400000;
+  if (day && Number.isFinite(start)) next.date = start + ((photo.date % oneDay) + oneDay) % oneDay;
+  return next;
+}
+
+/* ---------- журнал ---------- */
+const LANGS = ['ru', 'en'];
+
+// Названия записей, в которых стоят эти фото
+export function postsUsing(state, ids) {
+  const urls = new Set(ids.map(id => state[placeOf(state, id)]?.[id]?.url).filter(Boolean).map(normUrl)), found = new Map();
+  for (const lang of LANGS) {
+    for (const p of Object.values(state[`posts_${lang}`] ?? {})) {
+      if ([p.img, ...(p.images ?? [])].some(url => url && urls.has(normUrl(url)))) found.set(p.id, found.get(p.id) || p.title);
+    }
+  }
+  return [...found.values()];
+}
+
+// Фото и дата у записи общие, а текст в каждом языке свой: чужой текст не подставляется
+export function savePost(state, lang, post) {
+  const other = LANGS.find(l => l !== lang), old = state[`posts_${other}`]?.[post.id];
+  const shared = { id: post.id, img: post.images[0] ?? '', images: post.images }, date = postDate(post, other);
+  return {
+    [`posts_${lang}/${post.id}`]: { ...post, ...shared },
+    [`posts_${other}/${post.id}`]: { title: '', excerpt: '', content: '', ...old, ...shared, date: date === post.date && old ? old.date : date }
+  };
+}
+
+export function duplicatePost(state, id, newId) {
+  const updates = {};
+  for (const lang of LANGS) {
+    const p = state[`posts_${lang}`]?.[id];
+    if (p) updates[`posts_${lang}/${newId}`] = { ...p, id: newId, title: p.title ? `${p.title} (копия)` : '' };
+  }
+  return updates;
+}
+export const removePost = id => Object.fromEntries(LANGS.map(lang => [`posts_${lang}/${id}`, null]));
+
+export function autoExcerpt(content) {
+  const plain = String(content ?? '').replaceAll('*', '').replace(/\s+/g, ' ').trim();
+  return plain.length <= 100 ? plain : plain.slice(0, 101).replace(/\s+\S*$/, '') + '…';
 }
 
 /* ---------- бэкап ---------- */
