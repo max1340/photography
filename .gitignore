@@ -2,3 +2,9 @@
 *.py[cod]
 .vscode/
 .idea/
+
+# рабочие файлы переделки, в открытый репозиторий не попадают
+.superpowers/
+backup/
+concepts/
+review-*.md
