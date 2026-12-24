@@ -1,0 +1,11 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "photos":   { ".read": true, ".write": "auth != null && auth.uid === 'uOaKHZeejZZZm8BR1Ys739Hgtnr2'", ".indexOn": "date" },
+    "site":     { ".read": true, ".write": "auth != null && auth.uid === 'uOaKHZeejZZZm8BR1Ys739Hgtnr2'" },
+    "posts_ru": { ".read": true, ".write": "auth != null && auth.uid === 'uOaKHZeejZZZm8BR1Ys739Hgtnr2'" },
+    "posts_en": { ".read": true, ".write": "auth != null && auth.uid === 'uOaKHZeejZZZm8BR1Ys739Hgtnr2'" },
+    "hidden":   { ".read": "auth != null && auth.uid === 'uOaKHZeejZZZm8BR1Ys739Hgtnr2'", ".write": "auth != null && auth.uid === 'uOaKHZeejZZZm8BR1Ys739Hgtnr2'" }
+  }
+}

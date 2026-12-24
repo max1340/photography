@@ -10,8 +10,8 @@ export const firebaseConfig = {
 };
 export const DB_URL = firebaseConfig.databaseURL;
 
-// Кому можно в админку. Пока пусто, не пускает никого
-export const ADMIN_UID = '';
+// Кому можно в админку. Тот же номер стоит в правилах базы
+export const ADMIN_UID = 'uOaKHZeejZZZm8BR1Ys739Hgtnr2';
 
 export const CLOUD = 'vi68bvcr';
 export const UPLOAD_PRESET = 'Photosite';
