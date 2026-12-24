@@ -1,4 +1,4 @@
-﻿__pycache__/
+__pycache__/
 *.py[cod]
 .vscode/
 .idea/
@@ -8,3 +8,4 @@
 backup/
 concepts/
 review-*.md
+.claude/
