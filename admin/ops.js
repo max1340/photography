@@ -34,6 +34,25 @@ function content(value) {
 export const arrived = (state, updates) => Object.entries(updates).every(([path, value]) =>
   same(content(path.split('/').reduce((v, key) => v?.[key], state)), content(value)));
 
+// Несколько действий подряд одним списком изменений: каждое считается от результата предыдущего
+export function chain(state, ...steps) {
+  const all = {};
+  for (const step of steps) {
+    const updates = step(state);
+    Object.assign(all, updates);
+    state = applyUpdates(state, updates);
+  }
+  return all;
+}
+
+// Ставит item перед before, null значит в конец
+export function moveBefore(list, item, before) {
+  if (!list.includes(item) || item === before) return [...list];
+  const next = list.filter(x => x !== item), at = next.indexOf(before);
+  next.splice(at < 0 ? next.length : at, 0, item);
+  return next;
+}
+
 /* ---------- помощники ---------- */
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const homeOf = state => state.site?.home ?? [];
@@ -107,6 +126,11 @@ export function moveHome(state, id, step) {
   if (from < 0 || to < 0 || to >= home.length) return {};
   [home[from], home[to]] = [home[to], home[from]];
   return { 'site/home': home };
+}
+
+export function moveHomeTo(state, id, before) {
+  const home = moveBefore(homeOf(state), id, before);
+  return same(home, homeOf(state)) ? {} : { 'site/home': home };
 }
 
 /* ---------- разделы ---------- */

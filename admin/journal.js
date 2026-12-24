@@ -1,9 +1,9 @@
 // Вкладка «Журнал»: записи на двух языках и редактор
-import { escapeHtml, imageUrl, postDate, postTime, renderMarkup } from '../lib.js';
-import { autoExcerpt, duplicatePost, removePost, savePost } from './ops.js';
-import { allPhotos, matches, photoName } from './photos.js';
+import { dateText, dayOf, escapeHtml, imageUrl, normUrl, postDate, postTime, renderMarkup } from '../lib.js';
+import { autoExcerpt, duplicatePost, moveBefore, removePost, savePost } from './ops.js';
+import { choosePhotos } from './picker.js';
 import { store } from './store.js';
-import { $, $$, bindDialog, listView, toast } from './ui.js';
+import { $, $$, ask, bindDialog, fieldError, icon, listView, openWindow, sortable, toast } from './ui.js';
 
 const otherOf = lang => (lang === 'ru' ? 'en' : 'ru');
 const postIn = (lang, id) => store.state[`posts_${lang}`]?.[id];
@@ -15,12 +15,15 @@ let lang = 'ru', query = '';
 const grid = $('#postGrid');
 const drawCards = listView(grid, p => `
   <article class="card" data-id="${escapeHtml(p.id)}">
-    ${p.img ? `<img src="${escapeHtml(imageUrl(p.img, 's'))}" alt="" loading="lazy">` : ''}
-    <div class="card-body"><h3>${escapeHtml(p.title || 'Нет перевода')}</h3><p>${escapeHtml(p.title ? p.excerpt : p.otherTitle)}</p></div>
-    <div class="card-actions">
-      <button type="button" class="btn btn-outline" data-post="edit">Изменить</button>
-      <button type="button" class="btn btn-outline" data-post="copy">Дублировать</button>
-      <button type="button" class="btn btn-outline btn-danger" data-post="delete">Удалить</button>
+    <button type="button" class="card__open" data-post="edit">
+      <span class="card__img">${p.img ? `<img src="${escapeHtml(imageUrl(p.img, 's'))}" alt="" loading="lazy">` : ''}</span>
+      <span class="hint">${escapeHtml(p.title ? p.date : 'Нет перевода')}</span>
+      <span class="card__title">${escapeHtml(p.title || p.otherTitle)}</span>
+      <span class="card__lead">${escapeHtml(p.title ? p.excerpt : 'Нажмите, чтобы перевести')}</span>
+    </button>
+    <div class="card__acts">
+      <button type="button" class="tb" data-post="copy">Дублировать</button>
+      <button type="button" class="tb tb--red" data-post="delete">Удалить</button>
     </div>
   </article>`);
 
@@ -28,7 +31,10 @@ function render() {
   const { posts_ru = {}, posts_en = {} } = store.state;
   const cards = [...new Set([...Object.keys(posts_ru), ...Object.keys(posts_en)])].map(id => {
     const post = postIn(lang, id), other = postIn(otherOf(lang), id);
-    return { id, title: post?.title ?? '', excerpt: post?.excerpt ?? '', otherTitle: other?.title ?? '', img: imagesOf(post)[0] ?? imagesOf(other)[0], time: postTime(post ?? other) };
+    return {
+      id, title: post?.title ?? '', excerpt: post?.excerpt ?? '', otherTitle: other?.title ?? '', date: postDate(post ?? other, lang),
+      img: imagesOf(post)[0] ?? imagesOf(other)[0], time: postTime(post ?? other)
+    };
   });
   const found = cards.filter(p => `${p.title} ${p.otherTitle}`.toLowerCase().includes(query.trim().toLowerCase()));
   drawCards(found.sort((a, b) => b.time - a.time));
@@ -48,62 +54,69 @@ grid.addEventListener('click', e => {
   if (action === 'delete') remove(id);
 });
 
-function remove(id) {
+async function remove(id) {
   // На другом языке текст с этого экрана не виден, поэтому о нём спрашиваем
-  if (postIn(otherOf(lang), id)?.title && !confirm('Запись исчезнет в обеих версиях, русской и английской. Удалить?')) return;
+  if (postIn(otherOf(lang), id)?.title && !await ask({
+    title: 'Удалить запись?', text: 'Она исчезнет в обеих версиях, русской и английской', yes: 'Удалить'
+  })) return;
   store.act(() => removePost(id), 'Удалено');
 }
 
 /* ---------- редактор ---------- */
 const dialog = $('#postDialog'), form = $('#postForm'), field = name => form.elements.namedItem(name);
+const strip = $('#postPhotos'), addPhotos = $('#pickPhotos');
 const FIELDS = ['title', 'excerpt', 'date', 'content'];
 let editing = { id: null, lang: 'ru' }, images = [], dirty = false, draftTimer;
 
-const today = l => new Date().toLocaleDateString(l === 'en' ? 'en-US' : 'ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '');
+const today = () => new Date().toLocaleDateString('sv');   // год-месяц-день по местному времени
 const collect = () => ({ ...Object.fromEntries(FIELDS.map(name => [name, field(name).value])), images });
 
 function fill(values) {
   for (const name of FIELDS) field(name).value = values[name];
   images = [...values.images];
   dirty = false;
-  renderEditor();
+  for (const el of [field('title'), field('date'), addPhotos]) fieldError(el, '');
+  renderPhotos();
+  renderPreview();
 }
 
-function renderEditor() {
-  const { title, excerpt, date, content } = collect();
-  $('#postPhotos').innerHTML = images.map((url, i) => `
-    <div class="thumb-tile">
-      <img src="${escapeHtml(imageUrl(url, 's'))}" alt="">
-      ${i ? '' : '<span class="cover-badge">Обложка</span>'}
-      <div class="tile-actions">
-        <button type="button" data-photo="left" aria-label="Левее"${i ? '' : ' disabled'}>←</button>
-        <button type="button" data-photo="cover" aria-label="Сделать обложкой"${i ? '' : ' disabled'}>★</button>
-        <button type="button" data-photo="right" aria-label="Правее"${i < images.length - 1 ? '' : ' disabled'}>→</button>
-        <button type="button" data-photo="del" aria-label="Убрать">×</button>
+function renderPhotos() {
+  strip.innerHTML = images.map((url, i) => `
+    <div class="thumb-tile" data-id="${escapeHtml(url)}" draggable="true">
+      <span class="mat"><img src="${escapeHtml(imageUrl(url, 's'))}" alt="Фото ${i + 1}" draggable="false"></span>
+      ${i ? '' : '<span class="cover">Обложка</span>'}
+      <div class="thumb-tile__acts">
+        <button type="button" class="ib" data-photo="left" aria-label="Раньше"${i ? '' : ' disabled'}>${icon('left')}</button>
+        <button type="button" class="ib" data-photo="right" aria-label="Позже"${i < images.length - 1 ? '' : ' disabled'}>${icon('right')}</button>
+        <button type="button" class="ib" data-photo="del" aria-label="Убрать из записи">${icon('x')}</button>
       </div>
     </div>`).join('');
+  if (images.length) fieldError(addPhotos, '');
+}
+
+function renderPreview() {
+  const { title, date, content } = collect();
   $('#postPreview').innerHTML = `
-    ${images.length ? `<img src="${escapeHtml(imageUrl(images[0], 's'))}" class="pv-cover" alt="">` : ''}
-    <div class="pv-date">${escapeHtml(postDate({ date }, editing.lang))}</div>
-    <h4 class="pv-title">${escapeHtml(title || 'Заголовок')}</h4>
-    ${excerpt ? `<div class="pv-lead">${escapeHtml(excerpt)}</div>` : ''}
-    <div class="pv-body">${renderMarkup(content) || '<p class="dim">Здесь будет текст</p>'}</div>`;
-  $('#leadHint').hidden = Boolean(excerpt);
-  $('#contentStats').textContent = `Знаков: ${content.length}, читать около ${Math.max(1, Math.ceil(content.length / 1000))} мин`;
+    <time>${escapeHtml(dateText(date, editing.lang))}</time>
+    <p class="pv-title">${escapeHtml(title || 'Заголовок')}</p>
+    ${renderMarkup(content) || '<p class="hint">Здесь будет текст</p>'}
+    ${images.map(url => `<img src="${escapeHtml(imageUrl(url, 'm'))}" alt="" loading="lazy">`).join('')}`;
+  $('#contentStats').textContent = content.trim() ? `Читать около ${Math.max(1, Math.ceil(content.length / 1000))} мин` : '';
 }
 
 function openEditor(id) {
   editing = { id, lang };
-  const post = id && postIn(lang, id), other = id && postIn(otherOf(lang), id);
+  const post = id && postIn(lang, id), other = id && postIn(otherOf(lang), id), time = id && postTime(post?.date ? post : other ?? {});
   const saved = {
     title: post?.title ?? '', excerpt: post?.excerpt ?? '', content: post?.content ?? '',
-    date: postDate(post?.date ? post : other ?? {}, lang) || today(lang), images: post ? imagesOf(post) : imagesOf(other)
+    date: time ? dayOf(time) : today(), images: post ? imagesOf(post) : imagesOf(other)
   };
-  $('#postDialogTitle').textContent = `${id ? 'Запись' : 'Новая запись'}, ${lang === 'ru' ? 'по-русски' : 'по-английски'}`;
+  $('#postDialogTitle').textContent = `${id ? 'Запись' : 'Новая запись'} ${lang === 'ru' ? 'на русском' : 'на английском'}`;
   showColumn('edit');
   fill(saved);
-  const draft = readDraft();
-  dialog.showModal();
+  const draft = readDraft(saved.date);
+  openWindow(dialog);
+  $('.post-col-edit').scrollTop = $('.post-col-preview').scrollTop = 0;
   if (!draft || JSON.stringify(draft) === JSON.stringify(collect())) return;
   fill(draft);
   dirty = true;
@@ -112,10 +125,11 @@ function openEditor(id) {
 
 /* Черновик: недописанное не пропадает, если закрыть окно или страницу */
 const draftKey = () => `draft_post_${editing.lang}_${editing.id ?? 'new'}`;
-function readDraft() {
+function readDraft(date) {
   try {
     const d = JSON.parse(localStorage.getItem(draftKey()));
-    return d && Array.isArray(d.images) && FIELDS.every(name => typeof d[name] === 'string') ? d : null;
+    if (!d || !Array.isArray(d.images) || !FIELDS.every(name => typeof d[name] === 'string')) return null;
+    return /^\d{4}-\d\d-\d\d$/.test(d.date) ? d : { ...d, date };   // раньше дата в черновике была словами
   } catch { return null; }
 }
 function saveDraft() {
@@ -129,48 +143,65 @@ function dropDraft() {
 }
 function touched() {
   dirty = true;
-  renderEditor();
+  renderPreview();
   clearTimeout(draftTimer);
   draftTimer = setTimeout(saveDraft, 500);
 }
 form.addEventListener('input', touched);
 addEventListener('beforeunload', saveDraft);
-bindDialog(dialog, () => { saveDraft(); return true; });
+bindDialog(dialog);
+dialog.addEventListener('close', saveDraft);
 
 form.addEventListener('submit', async e => {
   e.preventDefault();
   const values = collect(), title = values.title.trim(), { lang: l } = editing, id = editing.id ?? newId();
-  if (!title) { field('title').focus(); toast('Нужен заголовок'); return; }
-  if (!images.length) { toast('Добавьте хотя бы одно фото'); return; }
-  if (!postTime({ date: values.date })) { field('date').focus(); toast(`Дата нужна в виде «${today(l)}»`); return; }
-  const button = $('[type="submit"]', form);
+  const wrong = [
+    [field('title'), !title && 'Нужен заголовок'],
+    [addPhotos, !images.length && 'Добавьте хотя бы одно фото'],
+    [field('date'), !values.date && 'Нужна дата']
+  ].filter(([el, text]) => { fieldError(el, text || '', { focus: false }); return text; });
+  if (wrong.length) { showColumn('edit'); wrong[0][0].focus(); return; }
+  const button = $('#postSave');
   button.disabled = true;
   const saved = await store.act(s => savePost(s, l, {
-    ...s[`posts_${l}`]?.[id], ...values, id, title, excerpt: values.excerpt.trim() || autoExcerpt(values.content)
+    ...s[`posts_${l}`]?.[id], ...values, id, title, date: dateText(values.date, l), excerpt: values.excerpt.trim() || autoExcerpt(values.content)
   }), 'Сохранено');
   button.disabled = false;
   if (saved) { dropDraft(); dialog.close(); }
 });
 
-$('#dateToday').addEventListener('click', () => { field('date').value = today(editing.lang); touched(); });
 $('#postTools').addEventListener('click', e => {
   const mark = e.target.closest('[data-mark]')?.dataset.mark, area = field('content');
-  if (mark === undefined) return;
-  const { selectionStart: from, selectionEnd: to } = area;
-  if (mark) {
-    const text = area.value.slice(from, to) || 'текст';
-    area.setRangeText(mark + text + mark, from, to);
-    area.setSelectionRange(from + mark.length, from + mark.length + text.length);
-  } else area.setRangeText('\n\n', from, to, 'end');
+  if (!mark) return;
+  const { selectionStart: from, selectionEnd: to } = area, text = area.value.slice(from, to) || 'текст';
+  area.setRangeText(mark + text + mark, from, to);
+  area.setSelectionRange(from + mark.length, from + mark.length + text.length);
   area.focus();
   touched();
 });
-$('#postPhotos').addEventListener('click', e => {
+
+/* Фото записи: первое становится обложкой */
+function setImages(next) {
+  images = next;
+  renderPhotos();
+  touched();
+}
+strip.addEventListener('click', e => {
   const act = e.target.closest('[data-photo]')?.dataset.photo;
   if (!act) return;
-  const i = $$('.thumb-tile').indexOf(e.target.closest('.thumb-tile')), [url] = images.splice(i, 1);
-  if (act !== 'del') images.splice({ cover: 0, left: i - 1, right: i + 1 }[act], 0, url);
-  touched();
+  const next = [...images], i = $$('.thumb-tile', strip).indexOf(e.target.closest('.thumb-tile')), [url] = next.splice(i, 1);
+  if (act !== 'del') next.splice(act === 'left' ? i - 1 : i + 1, 0, url);
+  setImages(next);
+  // Кнопка перерисована, фокус остаётся на том же фото
+  const tile = strip.children[act === 'del' ? Math.min(i, next.length - 1) : next.indexOf(url)];
+  ($$(`[data-photo="${act}"]:enabled`, tile ?? strip)[0] ?? tile?.querySelector(':enabled') ?? addPhotos).focus();
+});
+sortable(strip, '.thumb-tile', (url, before) => setImages(moveBefore(images, url, before)));
+
+addPhotos.addEventListener('click', async () => {
+  const have = new Set(images.map(normUrl));
+  const photos = await choosePhotos({ title: 'Фото для записи', skip: p => have.has(normUrl(p.url)) });
+  if (photos.length) setImages([...new Set([...images, ...photos.map(p => p.url)])]);
 });
 
 // На телефоне текст и превью показываются по очереди
@@ -179,36 +210,3 @@ function showColumn(name) {
   for (const b of $$('[data-column-tab]')) b.setAttribute('aria-pressed', b.dataset.columnTab === name);
 }
 for (const b of $$('[data-column-tab]')) b.addEventListener('click', () => showColumn(b.dataset.columnTab));
-
-/* ---------- выбор фото ---------- */
-const picker = $('#pickerDialog'), pickerGrid = $('#pickerGrid'), chosen = new Set();
-bindDialog(picker);
-
-function renderPicker() {
-  const list = allPhotos(store.state).filter(p => matches(p, $('#pickerSearch').value));
-  pickerGrid.innerHTML = list.map(p => `
-    <button type="button" class="picker-tile" data-id="${escapeHtml(p.id)}" aria-pressed="${chosen.has(p.id)}" title="${escapeHtml(photoName(p))}">
-      <img src="${escapeHtml(imageUrl(p.url, 's'))}" alt="${escapeHtml(photoName(p))}" loading="lazy">
-    </button>`).join('');
-  $('#pickerCount').textContent = `Выбрано ${chosen.size}`;
-}
-$('#pickPhotos').addEventListener('click', () => {
-  chosen.clear();
-  $('#pickerSearch').value = '';
-  renderPicker();
-  picker.showModal();
-});
-$('#pickerSearch').addEventListener('input', renderPicker);
-pickerGrid.addEventListener('click', e => {
-  const tile = e.target.closest('.picker-tile');
-  if (!tile) return;
-  if (!chosen.delete(tile.dataset.id)) chosen.add(tile.dataset.id);
-  tile.setAttribute('aria-pressed', chosen.has(tile.dataset.id));
-  $('#pickerCount').textContent = `Выбрано ${chosen.size}`;
-});
-$('#pickerDone').addEventListener('click', () => {
-  const { photos, hidden } = store.state, urls = [...chosen].map(id => (photos?.[id] ?? hidden?.[id])?.url).filter(Boolean);
-  images = [...new Set([...images, ...urls])];
-  picker.close();
-  if (urls.length) touched();
-});

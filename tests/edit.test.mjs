@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyUpdates, invert, editPhoto, postsUsing, savePost, duplicatePost, removePost, autoExcerpt, arrived, overlap
+  applyUpdates, invert, editPhoto, postsUsing, savePost, duplicatePost, removePost, autoExcerpt, arrived, overlap, chain, moveBefore, moveHomeTo, savePhoto, publish, addToHome, removeFromHome
 } from '../admin/ops.js';
 
 const photo = (id, extra = {}) => ({ id, url: `https://x/upload/${id}.jpg`, w: 300, h: 200, name: id + '.jpg', date: Date.UTC(2024, 4, 12, 18, 30), ...extra });
@@ -73,4 +73,24 @@ test('какие изменения задевают друг друга', () =>
   assert.equal(overlap({ 'photos/a': 1 }, { photos: {} }), true);
   assert.equal(overlap({ photos: {} }, { 'photos/a': 1 }), true);
   assert.equal(overlap({ 'photos/a': 1 }, { 'photos/ab': 1, 'hidden/a': 1 }), false);
+});
+
+test('перестановка: перед другим, в конец, на своё место', () => {
+  assert.deepEqual(moveBefore(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b']);
+  assert.deepEqual(moveBefore(['a', 'b', 'c'], 'a', null), ['b', 'c', 'a']);
+  assert.deepEqual(moveBefore(['a', 'b', 'c'], 'b', 'b'), ['a', 'b', 'c']);
+  assert.deepEqual(moveBefore(['a', 'b'], 'нет', 'a'), ['a', 'b']);
+  const state = { ...makeState(), site: { home: ['a', 'b', 'c'] } };
+  assert.deepEqual(moveHomeTo(state, 'c', 'a'), { 'site/home': ['c', 'a', 'b'] });
+  assert.deepEqual(moveHomeTo(state, 'a', 'b'), {}, 'порядок тот же, писать нечего');
+});
+
+test('несколько действий одним сохранением: правка, на сайт и на главную', () => {
+  const state = { photos: {}, hidden: { n: photo('n') }, site: { home: [], sections: [], counts: { all: 0 } } };
+  const updates = chain(state, s => savePhoto(s, { ...s.hidden.n, title: { ru: 'Новое' } }), s => publish(s, ['n']), s => addToHome(s, ['n']));
+  assert.equal(updates['hidden/n'], null);
+  assert.equal(updates['photos/n'].title.ru, 'Новое');
+  assert.deepEqual([updates['site/home'], updates['site/counts']], [['n'], { all: 1 }]);
+  assert.deepEqual(applyUpdates(applyUpdates(state, updates), invert(state, updates)), state);
+  assert.deepEqual(chain(state, s => removeFromHome(s, ['n'])), {});
 });

@@ -1,10 +1,12 @@
 // Бэкап: скачать всё одним файлом и вернуть обратно
 import { countPhotos, PARTS, validateBackup } from './ops.js';
 import { store } from './store.js';
-import { $, toast } from './ui.js';
+import { $, ask, bindDialog, openWindow, toast } from './ui.js';
 
-const input = $('#importInput'), report = $('#importReport');
+const dialog = $('#backupDialog'), input = $('#importInput'), report = $('#importReport');
 const photosIn = data => Object.keys(data.photos ?? {}).length + Object.keys(data.hidden ?? {}).length;
+bindDialog(dialog);
+$('#openBackup').addEventListener('click', () => { explain([]); openWindow(dialog); });
 
 function download() {
   const parts = Object.fromEntries(PARTS.map(part => [part, store.state[part] ?? {}]));
@@ -30,12 +32,17 @@ async function restore(file) {
   const { ok, errors } = validateBackup(data);
   if (!ok) return explain(errors);
   if (!await store.refresh()) return explain(['Нет связи с базой, проверьте интернет']);
-  if (!confirm(`Заменить все данные? Сейчас ${photosIn(store.state)} фото, в файле ${photosIn(data)}`)) return;
-  if (Object.keys(store.state).length) download();   // нынешние данные на всякий случай остаются в файле
-  await store.act(() => {
+  const now = photosIn(store.state), kept = Object.keys(store.state).length > 0;
+  if (!await ask({
+    title: 'Заменить все данные?', yes: 'Заменить',
+    text: `Сейчас ${now} фото, в файле ${photosIn(data)}.${kept ? ' То, что есть сейчас, сначала скачается отдельным файлом' : ''}`
+  })) return;
+  if (kept) download();   // нынешние данные на всякий случай остаются в файле
+  const saved = await store.act(() => {
     const site = { ...data.site, counts: countPhotos(data) };
     return Object.fromEntries(PARTS.map(part => [part, part === 'site' ? site : Object.keys(data[part] ?? {}).length ? data[part] : null]));
   }, 'Данные заменены');
+  if (saved) dialog.close();
 }
 
 $('#exportBtn').addEventListener('click', async () => {

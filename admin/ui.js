@@ -1,6 +1,9 @@
-// Общие мелочи админки: уведомления, окна, списки
+// Общие детали админки: уведомления, окна, вопросы, ошибки у полей, списки
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+// Сами рисунки лежат в начале admin.html
+export const icon = name => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
 /* ---------- уведомления ---------- */
 const box = $('#toast');
@@ -32,11 +35,54 @@ function hideToast() {
 document.addEventListener('close', placeToast, true);
 
 /* ---------- окна ---------- */
-// canClose спрашивает, можно ли закрыть: крестиком, кнопкой или Esc
-export function bindDialog(dialog, canClose = () => true) {
-  dialog.addEventListener('click', e => { if (e.target.closest('[data-close]') && canClose()) dialog.close(); });
-  dialog.addEventListener('cancel', e => { if (e.target === dialog && !canClose()) e.preventDefault(); });
+// Фокус встаёт на само окно, а не на крестик. focusOn: поле, с которого удобно начать
+export function openWindow(dialog, focusOn = dialog) {
+  dialog.showModal();
+  focusOn.focus();
 }
+
+// unsaved говорит, есть ли в окне несохранённое, forget вызывается, если его решили бросить
+export function bindDialog(dialog, { unsaved = () => false, forget = () => {}, text = '' } = {}) {
+  async function leave() {
+    if (unsaved()) {
+      if (!await ask({ title: 'Закрыть без сохранения?', text, yes: 'Закрыть', no: 'Вернуться' })) return;
+      forget();
+    }
+    dialog.close();
+  }
+  dialog.addEventListener('click', e => { if (e.target.closest('[data-close]')) leave(); });
+  dialog.addEventListener('cancel', e => { if (e.target === dialog) { e.preventDefault(); leave(); } });
+  // Повторный Esc браузер отменить не даёт, поэтому окно с несохранённым открывается снова
+  dialog.addEventListener('close', () => { if (unsaved()) { openWindow(dialog); leave(); } });
+}
+
+// Свой вопрос вместо окошка браузера. Ответ: true, если согласились
+const asking = $('#askDialog');
+export function ask({ title, text = '', yes, no = 'Отмена' }) {
+  if (asking.open) return Promise.resolve(false);
+  $('#askTitle').textContent = title;
+  $('#askText').textContent = text;
+  $('#askYes').textContent = yes;
+  $('#askNo').textContent = no;
+  asking.returnValue = '';
+  openWindow(asking, $('#askNo'));
+  return new Promise(done => asking.addEventListener('close', () => done(asking.returnValue === 'yes'), { once: true }));
+}
+
+/* ---------- ошибки у полей ---------- */
+// Сообщение появляется под полем и исчезает, когда его начинают исправлять. Пустой text убирает ошибку
+export function fieldError(el, text, { focus = true } = {}) {
+  const field = el.closest('[data-field]');
+  $('.err', field)?.remove();
+  el.toggleAttribute('data-wrong', Boolean(text));
+  if (!text) { el.removeAttribute('aria-invalid'); return; }
+  const note = Object.assign(document.createElement('p'), { className: 'err', textContent: text });
+  note.setAttribute('role', 'alert');
+  field.append(note);
+  el.setAttribute('aria-invalid', 'true');
+  if (focus) el.focus();
+}
+document.addEventListener('input', e => { if (e.target.hasAttribute?.('data-wrong')) fieldError(e.target, ''); });
 
 /* ---------- списки ---------- */
 // Меняет только то, что изменилось: картинки не мигают, фокус остаётся на месте
@@ -56,4 +102,32 @@ export function listView(container, draw) {
     if (list.length !== container.children.length || list.some((node, i) => node !== container.children[i])) container.replaceChildren(...list);
     if (container.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
   };
+}
+
+// Перестановка мышкой. onMove(id, before): поставить id перед before, null значит в конец
+export function sortable(container, selector, onMove) {
+  let moving = null, target = null;
+  const clear = () => { target?.el.classList.remove('drop-before', 'drop-after'); target = null; };
+  container.addEventListener('dragstart', e => {
+    moving = e.target.closest?.(selector) ?? null;
+    if (!moving) return;
+    e.dataTransfer.effectAllowed = 'move';
+    moving.classList.add('is-moving');
+  });
+  container.addEventListener('dragover', e => {
+    const el = moving && e.target.closest(selector);
+    if (!moving) return;
+    e.preventDefault();
+    clear();
+    if (!el || el === moving) return;
+    const r = el.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+    el.classList.add(after ? 'drop-after' : 'drop-before');
+    target = { el, after };
+  });
+  container.addEventListener('drop', e => {
+    if (!moving) return;
+    e.preventDefault();
+    if (target) onMove(moving.dataset.id, target.after ? target.el.nextElementSibling?.dataset.id ?? null : target.el.dataset.id);
+  });
+  container.addEventListener('dragend', () => { clear(); moving?.classList.remove('is-moving'); moving = null; });
 }

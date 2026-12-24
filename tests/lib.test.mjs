@@ -4,6 +4,7 @@ import {
   pickText, escapeHtml, renderMarkup, normUrl, imageUrl, sortPhotos, groupByYear,
   showYears, splitRows, hangHome, menuSections, imageSet, postTime, postDate, instagramName
 } from '../lib.js';
+import { dayOf, dateText } from '../lib.js';
 
 const day = 86400000;
 const photos = (n, years) => Array.from({ length: n }, (_, i) => ({
@@ -126,4 +127,10 @@ test('имя в Instagram берётся из любой записи', () => {
   assert.equal(instagramName(''), '');
   assert.equal(instagramName(undefined), '');
   assert.equal(instagramName('javascript:alert(1)'), '');
+});
+test('дата записи: в поле календаря и обратно', () => {
+  assert.equal(dayOf(Date.UTC(2026, 7, 5, 22)), '2026-08-05');
+  assert.equal(dateText('2026-08-05', 'ru'), '5 августа 2026');
+  assert.equal(dateText('2026-08-05', 'en'), 'August 5, 2026');
+  assert.equal(dateText('', 'ru'), '');
 });

@@ -5,34 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Админка, M.Photo</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/manrope@latest/index.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 14V2h2.4L8 9l4.6-7H15v12h-2.4V6.2L8 13 3.4 6.2V14z'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ysabeau+Office:ital,wght@0,400;0,500;0,600;1,400&display=swap">
   <link rel="stylesheet" href="admin.css">
 </head>
 <body>
-  <div id="loginOverlay" class="login-overlay active">
-    <div class="login-box">
-      <h1>Вход в админку</h1>
-      <form id="adminForm">
-        <label>Почта<input type="email" id="adminEmail" class="inp" autocomplete="username" required></label>
-        <label>Пароль<input type="password" id="adminPassword" class="inp" autocomplete="current-password" required></label>
-        <button type="submit" class="btn">Войти</button>
-        <p id="loginError" class="error-text" role="alert"></p>
-      </form>
-    </div>
+  <svg hidden>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5.5 5.5L20 7"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M4 15l8-8 8 8"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M4 9l8 8 8-8"/></symbol>
+  </svg>
+
+  <div id="loginOverlay" class="login active">
+    <form id="adminForm" class="login__form">
+      <h1>M.Photo</h1>
+      <label class="field">Почта<input type="email" id="adminEmail" class="inp" autocomplete="username" required></label>
+      <label class="field">Пароль<input type="password" id="adminPassword" class="inp" autocomplete="current-password" required></label>
+      <button type="submit" class="btn btn--main">Войти</button>
+      <p id="loginError" class="err" role="alert"></p>
+    </form>
   </div>
 
   <div id="dashboard" class="dashboard" data-state="loading" hidden>
-    <header class="mobile-topbar">
-      <button type="button" id="burgerAdminBtn" class="burger-btn" aria-label="Меню" aria-expanded="false">
-        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M0 4h20M0 10h20M0 16h20" stroke="currentColor" stroke-width="2"/></svg>
-      </button>
+    <header class="top">
       <span class="logo">M.Photo</span>
-    </header>
-    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
-
-    <aside class="sidebar">
-      <div class="logo">M.Photo</div>
       <nav class="admin-nav" aria-label="Вкладки">
         <a href="#photos" data-tab="photos">Фото</a>
         <a href="#home" data-tab="home">Главная</a>
@@ -40,21 +42,14 @@
         <a href="#journal" data-tab="journal">Журнал</a>
         <a href="#texts" data-tab="texts">Тексты</a>
       </nav>
-      <div class="side-links">
+      <div class="more">
         <a href="index.html" target="_blank">Открыть сайт</a>
-        <a href="https://console.firebase.google.com/project/photosite-b0951/database" target="_blank" rel="noopener">Firebase</a>
-        <a href="https://console.cloudinary.com/app/c-fcc005590affb9d109f59b765a5b3d/home/dashboard" target="_blank" rel="noopener">Cloudinary</a>
+        <button type="button" id="openBackup">Бэкап</button>
+        <button type="button" id="logoutBtn">Выйти</button>
       </div>
-      <div class="side-backup">
-        <button type="button" id="exportBtn" class="btn btn-outline btn-small">Скачать бэкап</button>
-        <button type="button" id="importBtn" class="btn btn-outline btn-small">Загрузить бэкап</button>
-        <input type="file" id="importInput" accept=".json,application/json" hidden>
-        <div id="importReport" class="error-text" role="alert" hidden></div>
-      </div>
-      <button type="button" id="logoutBtn" class="btn btn-outline">Выйти</button>
-    </aside>
+    </header>
 
-    <main class="main-content" aria-busy="true">
+    <main aria-busy="true">
       <p class="load-note load-note--wait">Загружаю</p>
       <div class="load-note load-note--failed">
         <p>Не получилось загрузить данные</p>
@@ -62,145 +57,224 @@
       </div>
 
       <section id="tab-photos" class="tab-content">
-        <div class="header-row"><h2>Фото</h2></div>
-        <label id="uploadZone" class="bank-upload-zone">
-          <input type="file" id="uploadInput" class="visually-hidden" accept="image/*" multiple>
-          <span>Перетащите фото сюда или нажмите, чтобы выбрать</span>
-          <span id="uploadProgress" class="bank-upload-progress" role="status"></span>
-        </label>
-        <div id="uploadReport" class="error-text upload-report" role="alert" hidden></div>
-        <div id="photoFilters" class="chips" role="group" aria-label="Какие фото показать"></div>
-        <input type="search" id="photoSearch" class="inp" placeholder="Поиск по названию или имени файла" aria-label="Поиск фото">
-        <div id="photoBar" class="bank-bulk-panel" hidden>
-          <span id="photoCount" class="bank-bulk-count"></span>
-          <button type="button" class="btn btn-small" data-act="publish">На сайт</button>
-          <button type="button" class="btn btn-small" data-act="home">На главную</button>
-          <button type="button" class="btn btn-outline btn-small" data-act="unpublish">Снять с сайта</button>
-          <select id="photoSection" class="inp btn-small" aria-label="Раздел"></select>
-          <button type="button" class="btn btn-outline btn-small" data-act="year">Год съёмки</button>
-          <button type="button" class="btn btn-outline btn-small" data-act="edit">Изменить</button>
-          <button type="button" class="btn btn-outline btn-small btn-danger" data-act="delete">Удалить</button>
-          <button type="button" class="btn btn-outline btn-small" data-act="reset">Снять выделение</button>
+        <h2 class="sr">Фото</h2>
+        <div class="tools tools--stick">
+          <div id="photoFilters" class="filters" role="group" aria-label="Какие фото показать"></div>
+          <div class="tools__end">
+            <input type="search" id="photoSearch" class="inp search" placeholder="Название или файл" aria-label="Поиск фото">
+            <label class="btn btn--main"><input type="file" id="uploadInput" class="sr" accept="image/*" multiple>Загрузить фото</label>
+          </div>
         </div>
-        <div id="photoGrid" class="bank-grid"></div>
+        <progress id="uploadLine" class="upload-line" aria-hidden="true" hidden></progress>
+        <p id="uploadProgress" class="hint upload-text" role="status"></p>
+        <div id="uploadReport" class="report" role="alert" hidden>
+          <div><b>Не загрузились</b><ul id="uploadFailed"></ul></div>
+          <button type="button" id="uploadHide" class="ib" aria-label="Скрыть"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <div id="photoGrid" class="shots"></div>
         <p id="photoEmpty" class="empty" hidden></p>
+        <div id="photoBar" class="bar" role="group" aria-label="Действия с выделенными" hidden>
+          <div class="bar__count">
+            <b id="photoCount"></b>
+            <button type="button" class="ib" data-act="reset" aria-label="Снять выделение" title="Снять выделение"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+          </div>
+          <button type="button" data-act="publish">На сайт</button>
+          <button type="button" data-act="unpublish">Снять с сайта</button>
+          <button type="button" data-act="home">На главную</button>
+          <button type="button" id="sectionBtn" aria-haspopup="menu" aria-expanded="false">В раздел</button>
+          <button type="button" data-act="year">Год съёмки</button>
+          <button type="button" data-act="delete" class="red">Удалить</button>
+        </div>
+        <div id="sectionMenu" class="menu" popover role="menu" aria-label="Разделы"></div>
       </section>
 
       <section id="tab-home" class="tab-content">
-        <div class="header-row">
-          <h2>Главная</h2>
-          <button type="button" id="homeAdd" class="btn" data-tab="photos">Добавить фото</button>
+        <h2 class="sr">Главная</h2>
+        <div class="tools">
+          <p id="homeAbout" class="lead">Кадры на первой странице сайта, в этом порядке. <span class="mouse">Перетаскивайте их мышкой или двигайте стрелками</span><span class="touch">Двигайте их стрелками</span></p>
+          <div class="tools__end"><button type="button" id="homeAdd" class="btn btn--main">Добавить фото</button></div>
         </div>
-        <p id="homeHint" class="hint-box" hidden>На главной лучше 8–12 кадров: так страница открывается быстрее, а сильные снимки не теряются</p>
-        <div id="homeGrid" class="bank-grid"></div>
-        <p id="homeEmpty" class="empty" hidden>Здесь пока пусто. Выделите фото на вкладке «Фото» и нажмите «На главную»</p>
+        <p id="homeHint" class="report" hidden>На главной лучше 8–12 кадров: так страница открывается быстрее, а сильные снимки не теряются</p>
+        <div id="homeGrid" class="shots favs"></div>
+        <p id="homeEmpty" class="empty" hidden>На главной пока нет фото. Нажмите «Добавить фото» и выберите лучшие</p>
       </section>
 
-      <section id="tab-menu" class="tab-content">
-        <div class="header-row">
-          <h2>Меню</h2>
-          <button type="button" id="addSection" class="btn">Добавить раздел</button>
-        </div>
-        <div id="sectionList" class="narrow"></div>
-        <p id="menuEmpty" class="empty" hidden>Разделов пока нет, в меню только «Галерея»</p>
-        <label class="tick narrow"><input type="checkbox" id="showJournal"> Показывать журнал</label>
+      <section id="tab-menu" class="tab-content narrow">
+        <h2 class="sr">Меню</h2>
+        <p class="lead">Так меню сейчас выглядит на сайте</p>
+        <div id="menuPreview" class="menu-preview"></div>
+        <div class="menu-row"><b>Галерея</b><span class="hint">Все фото с сайта. Есть всегда</span></div>
+        <div id="sectionList"></div>
+        <button type="button" id="addSection" class="btn add-row"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Добавить раздел</button>
+        <div class="menu-row"><b>Журнал</b><label class="tick"><input type="checkbox" id="showJournal"> Показывать</label></div>
+        <div class="menu-row"><b>Обо мне</b><span class="hint">Текст меняется на вкладке «Тексты»</span></div>
       </section>
 
       <section id="tab-journal" class="tab-content">
-        <div class="header-row">
-          <h2>Журнал</h2>
-          <button type="button" id="addPost" class="btn">Новая запись</button>
+        <h2 class="sr">Журнал</h2>
+        <div class="tools">
+          <div class="filters" role="group" aria-label="Язык записей">
+            <button type="button" data-post-lang="ru" aria-pressed="true">На русском</button>
+            <button type="button" data-post-lang="en" aria-pressed="false">На английском</button>
+          </div>
+          <div class="tools__end">
+            <input type="search" id="postSearch" class="inp search" placeholder="Заголовок" aria-label="Поиск записи">
+            <button type="button" id="addPost" class="btn btn--main">Новая запись</button>
+          </div>
         </div>
-        <div class="chips" role="group" aria-label="Язык записей">
-          <button type="button" class="chip" data-post-lang="ru" aria-pressed="true">По-русски</button>
-          <button type="button" class="chip" data-post-lang="en" aria-pressed="false">По-английски</button>
-        </div>
-        <input type="search" id="postSearch" class="inp" placeholder="Поиск по заголовку" aria-label="Поиск записи">
-        <div id="postGrid" class="grid"></div>
+        <div id="postGrid" class="cards"></div>
         <p id="postEmpty" class="empty" hidden></p>
       </section>
 
-      <section id="tab-texts" class="tab-content">
-        <div class="header-row"><h2>Тексты</h2></div>
-        <form id="textsForm" class="narrow">
+      <section id="tab-texts" class="tab-content narrow">
+        <h2 class="sr">Тексты</h2>
+        <p class="lead">Всё это видно в окне «Обо мне» на сайте</p>
+        <form id="textsForm" novalidate>
+          <fieldset class="duo duo--row"><legend>Обо мне</legend>
+            <label><span>RU</span><textarea name="about_ru" rows="6" aria-label="Обо мне по-русски"></textarea></label>
+            <label><span>EN</span><textarea name="about_en" rows="6" aria-label="Обо мне по-английски"></textarea></label>
+          </fieldset>
+          <fieldset class="duo duo--row"><legend>Место</legend>
+            <label><span>RU</span><input name="place_ru" aria-label="Место по-русски"></label>
+            <label><span>EN</span><input name="place_en" aria-label="Место по-английски"></label>
+          </fieldset>
           <div class="pair">
-            <label>Обо мне, по-русски<textarea name="about_ru" class="inp" rows="7"></textarea></label>
-            <label>Обо мне, по-английски<textarea name="about_en" class="inp" rows="7"></textarea></label>
-            <label>Место, по-русски<input name="place_ru" class="inp"></label>
-            <label>Место, по-английски<input name="place_en" class="inp"></label>
-            <label>Instagram<input name="instagram" class="inp" placeholder="@имя"></label>
-            <label>Почта<input type="email" name="email" class="inp" placeholder="Можно не заполнять"></label>
+            <label class="field" data-field>Instagram<input name="instagram" class="inp" placeholder="@имя" autocomplete="off"></label>
+            <label class="field" data-field>Почта<input type="email" name="email" class="inp" placeholder="Можно не заполнять" autocomplete="off"></label>
           </div>
-          <button type="submit" class="btn">Сохранить</button>
+          <div class="save-row"><button type="submit" class="btn btn--main">Сохранить</button><span id="textsState" class="hint" hidden>Есть несохранённое</span></div>
         </form>
       </section>
     </main>
+    <div id="dropNote" class="drop-note" hidden>Отпустите, и фото загрузятся</div>
   </div>
 
-  <dialog id="photoDialog" class="modal-box" aria-labelledby="photoDialogTitle">
-    <div class="modal-header-row">
-      <h3 id="photoDialogTitle">Изменить фото</h3>
-      <button type="button" class="modal-close" data-close aria-label="Закрыть">&times;</button>
-    </div>
-    <form id="photoForm">
-      <div class="photo-head"><img id="photoPreview" alt=""><span id="photoFile" class="dim"></span></div>
-      <div class="pair">
-        <label>Название, по-русски<input name="title_ru" class="inp"></label>
-        <label>Название, по-английски<input name="title_en" class="inp"></label>
-        <label>Место, по-русски<input name="place_ru" class="inp"></label>
-        <label>Место, по-английски<input name="place_en" class="inp"></label>
-        <label>Описание, по-русски<textarea name="text_ru" class="inp" rows="3"></textarea></label>
-        <label>Описание, по-английски<textarea name="text_en" class="inp" rows="3"></textarea></label>
-        <label>Дата съёмки<input type="date" name="day" class="inp" required></label>
-        <fieldset id="photoSectionsBox"><legend>Разделы</legend><div id="photoSections"></div></fieldset>
+  <dialog id="photoDialog" class="win win--photo" tabindex="-1" aria-labelledby="photoDialogTitle">
+    <form id="photoForm" class="win__in" novalidate>
+      <header class="win__head">
+        <h2 id="photoDialogTitle">Фото</h2>
+        <span id="photoFile" class="hint"></span>
+        <button type="button" class="ib" data-close aria-label="Закрыть"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="win__body photo-win">
+        <div class="photo-win__img"><img id="photoPreview" alt=""></div>
+        <div class="photo-win__fields">
+          <div class="ticks">
+            <label class="tick"><input type="checkbox" name="on"> На сайте</label>
+            <label class="tick"><input type="checkbox" name="home"> На главной</label>
+            <span id="photoSections" class="ticks" role="group" aria-label="Разделы"></span>
+          </div>
+          <fieldset class="duo"><legend>Название</legend>
+            <label><span>RU</span><input name="title_ru" autocomplete="off" aria-label="Название по-русски"></label>
+            <label><span>EN</span><input name="title_en" autocomplete="off" aria-label="Название по-английски"></label>
+          </fieldset>
+          <fieldset class="duo"><legend>Место</legend>
+            <label><span>RU</span><input name="place_ru" autocomplete="off" aria-label="Место по-русски"></label>
+            <label><span>EN</span><input name="place_en" autocomplete="off" aria-label="Место по-английски"></label>
+          </fieldset>
+          <fieldset class="duo"><legend>Описание</legend>
+            <label><span>RU</span><textarea name="text_ru" rows="3" aria-label="Описание по-русски"></textarea></label>
+            <label><span>EN</span><textarea name="text_en" rows="3" aria-label="Описание по-английски"></textarea></label>
+          </fieldset>
+          <label class="field" data-field>Дата съёмки<input type="date" name="day" class="inp" required></label>
+        </div>
       </div>
-      <button type="submit" class="btn">Сохранить</button>
+      <footer class="win__foot">
+        <button type="button" id="photoDelete" class="tb tb--red">Удалить</button>
+        <button type="submit" class="btn btn--main">Сохранить</button>
+      </footer>
     </form>
   </dialog>
 
-  <dialog id="postDialog" class="modal-box modal-box--wide" data-column="edit" aria-labelledby="postDialogTitle">
-    <div class="modal-header-row">
-      <h3 id="postDialogTitle"></h3>
-      <button type="button" class="modal-close" data-close aria-label="Закрыть">&times;</button>
-    </div>
-    <div class="chips column-tabs" role="group" aria-label="Что показать">
-      <button type="button" class="chip" data-column-tab="edit" aria-pressed="true">Текст</button>
-      <button type="button" class="chip" data-column-tab="preview" aria-pressed="false">Превью</button>
-    </div>
-    <div class="modal-body-layout">
-      <form id="postForm" class="post-col-edit" novalidate>
-        <div id="postPhotos" class="upload-previews"></div>
-        <button type="button" id="pickPhotos" class="btn btn-outline btn-small">Добавить фото</button>
-        <label>Заголовок<input name="title" class="inp" autocomplete="off"></label>
-        <label>Коротко<input name="excerpt" class="inp" autocomplete="off"></label>
-        <p id="leadHint" class="field-hint">Если не заполнить, возьмётся начало текста</p>
-        <label>Дата
-          <span class="date-row"><input name="date" class="inp" autocomplete="off"><button type="button" id="dateToday" class="btn btn-outline">Сегодня</button></span>
-        </label>
-        <div id="postTools" class="md-toolbar" role="group" aria-label="Оформление">
-          <button type="button" class="btn-tool" data-mark="**" aria-label="Жирный"><b>Ж</b></button>
-          <button type="button" class="btn-tool" data-mark="*" aria-label="Выделение"><i>К</i></button>
-          <button type="button" class="btn-tool" data-mark="" aria-label="Новый абзац">¶</button>
+  <dialog id="postDialog" class="win win--post" data-column="edit" tabindex="-1" aria-labelledby="postDialogTitle">
+    <form id="postForm" class="win__in" novalidate>
+      <header class="win__head">
+        <h2 id="postDialogTitle"></h2>
+        <div class="filters column-tabs" role="group" aria-label="Что показать">
+          <button type="button" data-column-tab="edit" aria-pressed="true">Текст</button>
+          <button type="button" data-column-tab="preview" aria-pressed="false">Превью</button>
         </div>
-        <textarea name="content" class="inp" rows="12" aria-label="Текст записи"></textarea>
-        <p id="contentStats" class="field-stats"></p>
-        <button type="submit" class="btn save-modal-btn">Сохранить</button>
-      </form>
-      <div class="post-col-preview"><div id="postPreview" class="post-preview-card"></div></div>
+        <button type="button" class="ib" data-close aria-label="Закрыть"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="win__body post-win">
+        <div class="post-col-edit">
+          <label class="field" data-field>Заголовок<input name="title" class="inp inp--big" autocomplete="off"></label>
+          <div class="field" data-field>
+            <span>Фото. Первое станет обложкой</span>
+            <div class="strip"><div id="postPhotos" class="strip__in"></div><button type="button" id="pickPhotos" class="add-tile"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Добавить</button></div>
+          </div>
+          <div class="field">
+            <div class="text-head"><label for="postContent">Текст</label>
+              <div id="postTools" class="text-tools" role="group" aria-label="Оформление">
+                <button type="button" class="ib" data-mark="**" aria-label="Жирный" title="Жирный"><b>Ж</b></button>
+                <button type="button" class="ib" data-mark="*" aria-label="Курсив" title="Курсив"><i>К</i></button>
+              </div>
+            </div>
+            <textarea name="content" id="postContent" class="inp" rows="12"></textarea>
+            <p class="hint hint--split"><span>Пустая строка начинает новый абзац</span><span id="contentStats"></span></p>
+          </div>
+          <label class="field">Коротко, для списка записей<textarea name="excerpt" class="inp" rows="2" placeholder="Если не заполнить, возьмётся начало текста"></textarea></label>
+          <label class="field field--short" data-field>Дата<input type="date" name="date" class="inp"></label>
+        </div>
+        <div class="post-col-preview"><div id="postPreview" class="post-preview"></div></div>
+      </div>
+      <footer class="win__foot">
+        <span class="hint">Недописанное сохраняется само в этом браузере</span>
+        <button type="submit" id="postSave" class="btn btn--main">Сохранить</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="pickerDialog" class="win win--picker" tabindex="-1" aria-labelledby="pickerTitle">
+    <div class="win__in">
+      <header class="win__head win__head--search">
+        <h2 id="pickerTitle"></h2>
+        <input type="search" id="pickerSearch" class="inp search" placeholder="Название или файл" aria-label="Поиск фото">
+        <button type="button" class="ib" data-close aria-label="Закрыть"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="win__body win__body--pad">
+        <div id="pickerGrid" class="shots"></div>
+        <p id="pickerEmpty" class="empty" hidden></p>
+      </div>
+      <footer class="win__foot">
+        <span id="pickerHint" class="hint"></span>
+        <button type="button" id="pickerDone" class="btn btn--main">Добавить</button>
+      </footer>
     </div>
   </dialog>
 
-  <dialog id="pickerDialog" class="modal-box modal-box--picker" aria-labelledby="pickerTitle">
-    <div class="modal-header-row">
-      <h3 id="pickerTitle">Выбрать фото</h3>
-      <button type="button" class="modal-close" data-close aria-label="Закрыть">&times;</button>
+  <dialog id="yearDialog" class="win win--small" tabindex="-1" aria-labelledby="yearTitle">
+    <form id="yearForm" class="small" novalidate>
+      <h2 id="yearTitle">Год съёмки</h2>
+      <p id="yearHint" class="hint"></p>
+      <div data-field><input name="year" class="inp inp--big" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Год съёмки"></div>
+      <footer class="small__foot"><button type="button" class="btn" data-close>Отмена</button><button type="submit" class="btn btn--main">Сохранить</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="backupDialog" class="win win--small" tabindex="-1" aria-labelledby="backupTitle">
+    <div class="small">
+      <header class="small__head"><h2 id="backupTitle">Бэкап</h2><button type="button" class="ib" data-close aria-label="Закрыть"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></header>
+      <p>В файл попадает всё, кроме самих снимков: названия, порядок, разделы, журнал и тексты. Снимки хранятся в Cloudinary</p>
+      <div class="small__stack">
+        <button type="button" id="exportBtn" class="btn btn--main">Скачать файл</button>
+        <button type="button" id="importBtn" class="btn">Вернуть из файла</button>
+      </div>
+      <input type="file" id="importInput" accept=".json,application/json" hidden>
+      <div id="importReport" class="err" role="alert" hidden></div>
+      <p class="hint small__links">
+        <a href="https://console.firebase.google.com/project/photosite-b0951/database" target="_blank" rel="noopener">База Firebase</a>
+        <a href="https://console.cloudinary.com/app/c-fcc005590affb9d109f59b765a5b3d/home/dashboard" target="_blank" rel="noopener">Снимки в Cloudinary</a>
+      </p>
     </div>
-    <input type="search" id="pickerSearch" class="inp" placeholder="Поиск по названию или имени файла" aria-label="Поиск фото">
-    <div id="pickerGrid" class="picker-grid"></div>
-    <div class="picker-footer">
-      <span id="pickerCount" class="dim"></span>
-      <button type="button" id="pickerDone" class="btn">Добавить</button>
-    </div>
+  </dialog>
+
+  <dialog id="askDialog" class="win win--small" tabindex="-1" aria-labelledby="askTitle" aria-describedby="askText">
+    <form method="dialog" class="small">
+      <h2 id="askTitle"></h2>
+      <p id="askText"></p>
+      <footer class="small__foot"><button value="no" id="askNo" class="btn"></button><button value="yes" id="askYes" class="btn btn--main"></button></footer>
+    </form>
   </dialog>
 
   <div id="toast" class="toast" role="status"></div>

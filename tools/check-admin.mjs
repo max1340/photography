@@ -34,7 +34,20 @@ export function addAdminChecks(check, t) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }, selector, value);
-  const pick = async (...ids) => { for (const id of ids) await press(`.shot[data-id="${id}"]`); };
+  const pick = async (...ids) => { for (const id of ids) await press(`.shot[data-id="${id}"] .shot__pick`); };
+  // Вопросы задаёт сама админка, а не браузер
+  const asks = part => t.page.until(`вопрос «${part}»`, p => { const d = document.querySelector('#askDialog'); return d?.open && d.innerText.replace(/\s+/g, ' ').includes(p); }, part);
+  const answer = async yes => { await press(yes ? '#askYes' : '#askNo'); await t.page.until('вопрос закрылся', () => !document.querySelector('#askDialog').open); };
+  const isOpen = selector => t.page.run(s => document.querySelector(s).open, selector);
+  const toSection = async id => { await press('#sectionBtn'); await press(`#sectionMenu [data-section="${id}"]`); };
+  const drag = (from, to) => t.page.run((a, b) => {
+    const data = new DataTransfer(), one = document.querySelector(a), two = document.querySelector(b), r = two.getBoundingClientRect();
+    const fire = (el, type, x) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: x, clientY: r.top + r.height / 2 }));
+    fire(one, 'dragstart', 0);
+    fire(two, 'dragover', r.left + 2);
+    fire(two, 'drop', r.left + 2);
+    fire(one, 'dragend', 0);
+  }, from, to);
   const undo = async () => { await press('.toast .toast-act-btn'); await toastSays('Вернули как было'); };
   const setFiles = async (selector, files) => {
     const { root } = await t.page.send('DOM.getDocument');
@@ -54,17 +67,91 @@ export function addAdminChecks(check, t) {
         assert.equal(await t.page.run(() => document.querySelector('.tab-content.active').id), 'tab-' + tab);
         await t.healthy();
         // Вертикальное фото не растягивает свою плитку
-        assert.ok(await t.page.run(() => [...document.querySelectorAll('.tab-content.active .shot__img')].every(b => Math.abs(b.offsetWidth / b.offsetHeight - 1.5) < .03)), 'плитки разной высоты');
+        assert.ok(await t.page.run(() => [...document.querySelectorAll('.tab-content.active .mat')].every(b => Math.abs(b.offsetWidth / b.offsetHeight - 1) < .03)), 'плитки разной высоты');
+        // Крестик одного фото не перекрывает стрелку соседнего
+        const over = await t.page.run(() => {
+          const all = [...document.querySelectorAll('.tab-content.active .ib')].map(b => b.getBoundingClientRect());
+          return all.flatMap((a, i) => all.slice(i + 1).filter(b => Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5)).length;
+        });
+        assert.equal(over, 0, `${tab}: кнопки перекрываются`);
       }
     });
   }
-  check('admin', 'на телефоне меню открывается и закрывается', async () => {
+  check('admin', 'на телефоне все вкладки видны сразу', async () => {
     await openAdmin('photos', { width: 360 });
-    await t.page.click('#burgerAdminBtn');
-    await wait(400);
+    await t.page.run(() => { document.querySelector('#logoutBtn').hidden = false; });   // в демо этой кнопки нет
+    const boxes = await t.page.run(() => [...document.querySelectorAll('.top a, .top button')].filter(b => b.offsetParent).map(b => { const r = b.getBoundingClientRect(); return [b.innerText, r.left, r.right, r.height]; }));
+    assert.equal(boxes.length, 8);
+    for (const [name, left, right, height] of boxes) assert.ok(left >= 0 && right <= 360 && height >= 44, `${name}: ${left} ${right} ${height}`);
     await t.page.click('.admin-nav [data-tab="home"]');
-    await t.page.until('вкладка сменилась', () => document.querySelector('#tab-home.active') && !document.querySelector('.sidebar.open'));
+    await t.page.until('вкладка сменилась', () => document.querySelector('#tab-home.active'));
   });
+  check('admin', 'на телефоне фильтры не слипаются, выделенные не занимают пол-экрана', async () => {
+    await openAdmin('photos', { width: 360 });
+    const gaps = await t.page.run(() => [...document.querySelectorAll('#photoFilters button')].map(b => { const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect(); }).map((r, i, all) => (i ? r.left - all[i - 1].right : 99)));
+    assert.ok(Math.min(...gaps) >= 12, 'между фильтрами ' + gaps.map(Math.round));
+    // Одно фото на сайте, другое нет: видны все действия сразу
+    await pick('p5000', 'p0020');
+    const bar = await t.page.run(() => { const r = document.querySelector('#photoBar').getBoundingClientRect(); return { top: r.top, height: r.height, all: [...document.querySelectorAll('#photoBar button')].every(b => b.offsetParent) }; });
+    assert.ok(bar.all && bar.height <= 160, JSON.stringify(bar));
+    await press('#sectionBtn');
+    const menu = await t.page.run(() => { const r = document.querySelector('#sectionMenu').getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom }; });
+    assert.ok(menu.bottom <= bar.top && menu.left >= 0 && menu.right <= 360, 'меню разделов закрывает кнопки: ' + JSON.stringify([menu, bar]));
+  });
+  for (const [width, height] of [[360, 640], [1440, 900], [1024, 600]]) {
+    check('admin', `окно фото на ${width}: любой кадр виден целиком`, async () => {
+      await openAdmin('photos', { width, height });
+      const all = Object.values((await state()).photos), tall = all.find(p => p.h > p.w), long = all.find(p => p.w > p.h);
+      for (const { id, w, h } of [tall, long]) {
+        await press(`.shot[data-id="${id}"] .shot__open`);
+        await t.page.until('кадр загрузился', () => { const i = document.querySelector('#photoPreview'); return i.complete && i.naturalWidth; });
+        const seen = await t.page.run(() => {
+          const box = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, r.width / r.height]; };
+          return { img: box('#photoPreview'), place: box('.photo-win__img'), win: box('#photoDialog .win__body'), fields: box('.photo-win__fields') };
+        });
+        const [left, top, right, bottom, ratio] = seen.img, p = seen.place;
+        assert.ok(left >= p[0] && top >= p[1] && right <= p[2] && bottom <= Math.min(p[3], seen.win[3]), `${id}: ${JSON.stringify(seen)}`);
+        assert.ok(Math.abs(ratio - w / h) < .02, `${id}: кадр сплющен, ${ratio} вместо ${w / h}`);
+        assert.ok(right - left > 60 && (right <= seen.fields[0] || bottom <= seen.fields[1]), `${id}: кадр на полях`);
+        await press('#photoDialog [data-close]');
+        await t.page.until('окно закрылось', () => !document.querySelector('dialog[open]'));
+      }
+    });
+  }
+  for (const [width, height] of [[360, 640], [1440, 900]]) {
+    check('admin', `окна на ${width}: главная кнопка видна без прокрутки, вбок не прокручивается`, async () => {
+      const windows = [
+        ['photos', '#photoDialog', () => document.querySelector('.shot__open').click()],
+        ['photos', '#yearDialog', () => { document.querySelector('.shot__pick').click(); document.querySelector('[data-act="year"]').click(); }],
+        ['photos', '#askDialog', () => { document.querySelector('.shot[data-id="p0000"] .shot__pick').click(); document.querySelector('[data-act="delete"]').click(); }],
+        ['photos', '#backupDialog', () => document.querySelector('#openBackup').click()],
+        ['home', '#pickerDialog', () => document.querySelector('#homeAdd').click()],
+        ['journal', '#postDialog', () => document.querySelector('[data-post="edit"]').click()]
+      ];
+      for (const [tab, selector, act] of windows) {
+        await openAdmin(tab, { width, height });
+        await t.page.run(act);
+        await t.page.until(`открылось ${selector}`, s => document.querySelector(s).open, selector);
+        const seen = await t.page.run(s => {
+          const d = document.querySelector(s), box = b => { const r = b.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+          const main = [...d.querySelectorAll('.btn--main')].filter(b => b.offsetParent), small = [...d.querySelectorAll('button, .btn')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 40).map(b => b.className + b.innerText);
+          // Надпись не прижата к краям кнопки, даже самая длинная
+          if (main[0]?.id === 'pickerDone') [...d.querySelectorAll('.picker-tile')].slice(0, 20).forEach(b => b.click());
+          const words = document.createRange();
+          words.selectNodeContents(main[0]);
+          const tight = Math.min(words.getBoundingClientRect().left - box(main[0]).left, box(main[0]).right - words.getBoundingClientRect().right);
+          return { tight, main: main.map(box), wide: d.scrollWidth - d.clientWidth, focus: document.activeElement.matches('[data-close]'), inside: d.contains(document.activeElement), small };
+        }, selector);
+        assert.equal(seen.main.length, 1, `${selector}: главная кнопка должна быть одна`);
+        const [b] = seen.main;
+        assert.ok(b.top >= 0 && b.bottom <= height && b.left >= 0 && b.right <= width, `${selector}: ${JSON.stringify(b)}`);
+        assert.ok(seen.tight >= 12, `${selector}: надпись прижата к краю кнопки, ${seen.tight}`);
+        assert.ok(seen.wide <= 0, `${selector}: прокрутка вбок ${seen.wide}`);
+        assert.ok(seen.inside && !seen.focus, `${selector}: фокус на крестике или снаружи`);
+        assert.deepEqual(seen.small, [], `${selector}: мелкие кнопки`);
+      }
+    });
+  }
   check('admin', 'без демо нужен вход, на чужом адресе демо не работает', async () => {
     for (const address of ['admin.html', t.site.url.replace('127.0.0.1', 'mphoto.example') + '/admin.html?demo']) {
       await t.open(address, { wait: false });
@@ -94,8 +181,10 @@ export function addAdminChecks(check, t) {
   check('admin', 'Shift выделяет подряд, поиск и фильтры сужают список', async () => {
     await openAdmin();
     const second = { page: t.page };
-    await t.page.click('.shot:nth-child(2)');
-    await second.page.click('.shot:nth-child(5)', 8);
+    await t.page.click('.shot:nth-child(2) .shot__pick');
+    // Когда уже что-то выделено, клик по самому фото тоже выделяет
+    await second.page.click('.shot:nth-child(5) .shot__open', 8);
+    assert.equal(await isOpen('#photoDialog'), false);
     assert.equal(await t.text('#photoCount'), 'Выбрано 4');
     await press('[data-filter="home"]');
     assert.equal(await t.count('.shot'), 10);
@@ -117,21 +206,26 @@ export function addAdminChecks(check, t) {
     let s = await state();
     assert.deepEqual(s.site.home.slice(-2), ['p5000', 'p0020']);
     assert.ok(s.photos.p5000 && !s.hidden.p5000);
-    await fill('#photoSection', 'people');
+    await toSection('people');
     await toastSays('Люди');
     s = await state();
     assert.ok(s.photos.p0020.sections.people);
     assert.equal(s.site.counts.people, 3);
-    await fill('#photoSection', 'people');
+    assert.equal(await t.page.run(() => { document.querySelector('#sectionBtn').click(); return document.querySelector('#sectionMenu [data-section]').getAttribute('aria-checked'); }), 'true');
+    await press('#sectionMenu [data-section="people"]');
     await t.page.until('убрано из раздела', () => window.demo.state().site.counts.people === 1);
-    t.page.promptText = '2019';
     await press('[data-act="year"]');
+    await fill('#yearForm [name="year"]', '2019');
+    await press('#yearForm [type="submit"]');
     await toastSays('2019');
     assert.equal(new Date((await state()).photos.p0020.date).getUTCFullYear(), 2019);
-    t.page.promptText = 'абв';
     const n = (await writes()).length;
     await press('[data-act="year"]');
-    await wait(150);
+    await fill('#yearForm [name="year"]', '19');
+    await press('#yearForm [type="submit"]');
+    assert.match(await t.text('#yearDialog'), /четыре цифры/);
+    assert.equal(await isOpen('#yearDialog'), true);
+    await press('#yearDialog [data-close]');
     assert.equal((await writes()).length, n);
   });
 
@@ -139,23 +233,23 @@ export function addAdminChecks(check, t) {
     await openAdmin();
     const before = await state();
     await pick('p0000');
-    t.page.acceptDialogs = false;
     await press('[data-act="delete"]');
-    await wait(150);
-    assert.match(t.page.dialogs.at(-1), /журнал/i);
+    await asks('Рассвет в Татрах');
+    await answer(false);
     assert.deepEqual(await state(), before);
-    t.page.acceptDialogs = true;
     await press('[data-act="delete"]');
+    await asks('журнал');
+    await answer(true);
     await toastSays('Удалено');
     assert.equal((await state()).photos.p0000, undefined);
     assert.ok(!(await state()).site.home.includes('p0000'));
     await undo();
     assert.deepEqual(await state(), before);
-    const asked = t.page.dialogs.length;
     await pick('p0009');
     await press('[data-act="delete"]');
     await toastSays('Удалено');
-    assert.equal(t.page.dialogs.length, asked);
+    assert.equal(await isOpen('#askDialog'), false);
+    assert.deepEqual(t.page.dialogs, [], 'вопросы задаёт админка, а не браузер');
   });
 
   check('admin', 'запись не прошла: видно сообщение, список прежний', async () => {
@@ -170,10 +264,9 @@ export function addAdminChecks(check, t) {
     assert.equal(await t.count('.shot'), 43);
   });
 
-  check('admin', '«Изменить»: поля, дата, код виден буквами', async () => {
+  check('admin', 'окно фото: поля, дата, код виден буквами', async () => {
     await openAdmin();
-    await pick('p0009');
-    await press('[data-act="edit"]');
+    await press('.shot[data-id="p0009"] .shot__open');
     await t.page.until('окно открылось', () => document.querySelector('#photoDialog').open);
     await fill('#photoForm [name="title_ru"]', '<img src=x onerror="window.hacked=2">');
     await fill('#photoForm [name="place_en"]', 'Vienna');
@@ -186,6 +279,74 @@ export function addAdminChecks(check, t) {
     assert.match(await t.text('.shot[data-id="p0009"]'), /<img src=x/);
     assert.equal(await t.page.run(() => window.hacked), undefined);
     assert.equal(await t.page.run(() => document.querySelector('#photoDialog').open), false);
+  });
+
+  check('admin', 'окно фото: на сайт и на главную одним сохранением', async () => {
+    await openAdmin();
+    const before = await state(), box = name => `#photoForm [name="${name}"]`, on = name => t.page.run(s => document.querySelector(s).checked, box(name));
+    await press('.shot[data-id="p5000"] .shot__open');
+    assert.deepEqual([await on('on'), await on('home')], [false, false]);
+    await fill(box('home'), true);
+    assert.equal(await on('on'), true, 'на главной бывает только то, что на сайте');
+    await fill(box('title_ru'), 'Новое');
+    await press('#photoForm [type="submit"]');
+    await toastSays('Сохранено');
+    let s = await state();
+    assert.deepEqual([s.photos.p5000.title, s.hidden.p5000, s.site.home.at(-1), s.site.counts.all], [{ ru: 'Новое' }, undefined, 'p5000', 32]);
+    await undo();
+    assert.deepEqual(await state(), before);
+    await press('.shot[data-id="p0003"] .shot__open');
+    assert.deepEqual([await on('on'), await on('home')], [true, true]);
+    await fill(box('on'), false);
+    assert.equal(await on('home'), false);
+    await press('#photoForm [type="submit"]');
+    await toastSays('Сохранено');
+    s = await state();
+    assert.ok(s.hidden.p0003 && !s.photos.p0003 && !s.site.home.includes('p0003'));
+    await press('.shot[data-id="p0009"] .shot__open');
+    await press('#photoDelete');
+    await toastSays('Удалено');
+    assert.equal(await isOpen('#photoDialog'), false);
+    assert.equal((await state()).photos.p0009, undefined);
+  });
+
+  check('admin', 'окно фото: несохранённое не теряется от Esc', async () => {
+    await openAdmin();
+    await t.page.click('.shot[data-id="p0009"] .shot__open');
+    await t.page.until('окно открылось', () => document.querySelector('#photoDialog').open);
+    await fill('#photoForm [name="title_ru"]', 'Не потеряй');
+    await t.page.key('Escape');
+    await asks('без сохранения');
+    // Второй Esc отвечает «вернуться», третий снова спрашивает
+    for (let i = 0; i < 3; i++) await t.page.key('Escape');
+    await wait(150);
+    assert.equal(await isOpen('#photoDialog'), true);
+    assert.equal(await t.page.run(() => document.querySelector('#photoForm [name="title_ru"]').value), 'Не потеряй');
+    if (!await isOpen('#askDialog')) await press('#photoDialog [data-close]');
+    await asks('без сохранения');
+    await answer(true);
+    await t.page.until('окно фото закрылось', () => !document.querySelector('dialog[open]'));
+    await press('.shot[data-id="p0009"] .shot__open');
+    assert.notEqual(await t.page.run(() => document.querySelector('#photoForm [name="title_ru"]').value), 'Не потеряй');
+    await t.page.key('Escape');
+    await t.page.until('без правок закрывается сразу', () => !document.querySelector('dialog[open]'));
+  });
+
+  check('admin', 'фото можно бросить на страницу в любом месте', async () => {
+    await openAdmin();
+    const { data } = await t.page.send('Page.captureScreenshot', { format: 'jpeg', quality: 40 });
+    await t.page.run(b64 => {
+      const files = new DataTransfer();
+      files.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'drop.jpg', { type: 'image/jpeg' }));
+      const fire = type => document.querySelector('.top').dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: files }));
+      fire('dragenter');
+      window.sawNote = !document.querySelector('#dropNote').hidden;
+      fire('dragover');
+      fire('drop');
+    }, data);
+    assert.equal(await t.page.run(() => window.sawNote), true);
+    await toastSays('Загружено 1');
+    assert.equal(await t.page.run(() => document.querySelector('#dropNote').hidden), true);
   });
 
   check('admin', 'из трёх файлов один сломан: два добавлены, про третий сказано', async () => inFolder(async dir => {
@@ -242,17 +403,32 @@ export function addAdminChecks(check, t) {
     assert.ok((await state()).photos[home[5]] && !(await state()).site.home.includes(home[5]));
     assert.deepEqual([...new Set(await writes())], ['site/home']);
     assert.equal(await t.page.run(() => document.querySelector('#homeHint').hidden), true);
+    // Добавить можно прямо отсюда, и предлагается только то, чего на главной ещё нет
     await press('#homeAdd');
-    await t.page.until('открылись фото', () => document.querySelector('#tab-photos.active'));
-    await t.page.run(() => { [...document.querySelectorAll('.shot')].slice(0, 25).forEach(s => s.click()); document.querySelector('[data-act="home"]').click(); });
+    await t.page.until('список фото', () => document.querySelectorAll('#pickerGrid .picker-tile').length === 34);
+    assert.equal(await t.page.run(() => document.querySelector('#pickerDone').disabled), true);
+    await t.page.run(() => [...document.querySelectorAll('.picker-tile')].slice(0, 15).forEach(s => s.click()));
+    assert.equal(await t.text('#pickerDone'), 'Добавить 15 фото');
+    await press('#pickerDone');
     await toastSays('На главной');
-    await press('.admin-nav [data-tab="home"]');
+    assert.equal((await state()).site.home.length, 24);
     assert.match(await t.text('#homeHint'), /На главной лучше 8–12 кадров/);
+  });
+
+  check('admin', '«Главная»: фото переставляется мышкой', async () => {
+    await openAdmin('home');
+    const { home } = (await state()).site, tile = i => `.fav[data-id="${home[i]}"]`;
+    await drag(tile(4), tile(1));
+    await t.page.until('переставлено', id => window.demo.state().site.home[1] === id, home[4]);
+    assert.deepEqual((await state()).site.home, [home[0], home[4], home[1], home[2], home[3], ...home.slice(5)]);
+    await press(`${tile(0)} .shot__open`);
+    assert.equal(await isOpen('#photoDialog'), true);
   });
 
   /* ---------- «Меню» ---------- */
   check('admin', '«Меню»: добавить, назвать, скрыть, удалить раздел', async () => {
     await openAdmin('menu');
+    assert.equal(await t.text('#menuPreview'), 'M.Photo Галерея Люди Журнал Обо мне EN');
     await press('#addSection');
     await t.page.until('раздел появился', () => document.querySelectorAll('.section-row').length === 2);
     const id = await t.page.run(() => document.querySelectorAll('.section-row')[1].dataset.id);
@@ -262,7 +438,7 @@ export function addAdminChecks(check, t) {
     await fill(`.section-row[data-id="${id}"] [name="en"]`, 'City');
     await t.page.until('названия записаны', i => { const s = window.demo.state().site.sections.find(x => x.id === i); return s.ru === 'Город' && s.en === 'City'; }, id);
     await fill(`.section-row[data-id="${id}"] [name="ru"]`, '  ');
-    await toastSays('Нужно название');
+    assert.match(await t.text(`.section-row[data-id="${id}"]`), /Нужно название/);
     assert.equal(await t.page.run(i => document.querySelector(`.section-row[data-id="${i}"] [name="ru"]`).value, id), 'Город');
     await press(`.section-row[data-id="${id}"] [data-step="-1"]`);
     await t.page.until('раздел поднялся', i => window.demo.state().site.sections[0].id === i, id);
@@ -270,10 +446,12 @@ export function addAdminChecks(check, t) {
     await t.page.until('раздел скрыт', () => window.demo.state().site.sections[1].on === false);
     await fill('#showJournal', false);
     await t.page.until('журнал скрыт', () => window.demo.state().site.journal === false);
+    await t.page.until('меню как на сайте', () => document.querySelector('#menuPreview').innerText.replace(/\s+/g, ' ').trim() === 'M.Photo Галерея Обо мне EN');
     assert.ok((await writes()).every(p => ['site/sections', 'site/counts', 'site/journal'].includes(p)));
     await press('.section-row[data-id="people"] [data-delete]');
+    await asks('Фото останутся в галерее');
+    await answer(true);
     await toastSays('Раздел удалён');
-    assert.match(t.page.dialogs.at(-1), /Фото останутся в галерее/);
     assert.ok((await state()).photos.p0004 && !(await state()).photos.p0004.sections);
     await undo();
     assert.ok((await state()).photos.p0004.sections.people);
@@ -285,9 +463,10 @@ export function addAdminChecks(check, t) {
     assert.equal(await t.page.run(() => document.querySelector('#textsForm [name="about_ru"]').value), 'Снимаю горы и дороги.');
     await fill('#textsForm [name="about_en"]', 'Hello');
     await fill('#textsForm [name="email"]', 'a@b.co');
-    t.page.acceptDialogs = false;
+    assert.match(await t.text('#textsForm'), /Есть несохранённое/);
     await press('.admin-nav [data-tab="photos"]');
-    assert.equal(t.page.dialogs.length, 1);
+    await asks('не сохранены');
+    await answer(false);
     assert.ok(await t.count('#tab-texts.active'));
     await press('#textsForm [type="submit"]');
     await toastSays('Сохранено');
@@ -296,7 +475,11 @@ export function addAdminChecks(check, t) {
     assert.deepEqual(await writes(), ['site/about', 'site/contacts']);
     await press('.admin-nav [data-tab="photos"]');
     assert.ok(await t.count('#tab-photos.active'));
-    assert.equal(t.page.dialogs.length, 1);
+    assert.equal(await isOpen('#askDialog'), false);
+    await press('.admin-nav [data-tab="texts"]');
+    await fill('#textsForm [name="instagram"]', 'не имя');
+    await press('#textsForm [type="submit"]');
+    assert.match(await t.text('#textsForm'), /Проверьте имя, например @max\.photo/);
   });
 
   /* ---------- «Журнал» ---------- */
@@ -304,15 +487,15 @@ export function addAdminChecks(check, t) {
     await openAdmin('journal');
     assert.equal(await t.count('#postGrid .card'), 3);
     await press('#postGrid [data-post="edit"]');
-    assert.equal(await t.page.run(() => document.querySelector('#postForm [name="date"]').value), '28 августа 2026');
-    assert.ok(await t.page.run(() => document.querySelector('#postForm [name="title"]').parentElement.offsetTop > document.querySelector('#pickPhotos').offsetTop + 20), 'подпись прилипла к кнопке');
+    assert.equal(await t.page.run(() => document.querySelector('#postForm [name="date"]').value), '2026-08-28');
     await press('#postDialog [data-close]');
     await press('#addPost');
     await press('#postForm [type="submit"]');
-    await toastSays('Нужен заголовок');
+    assert.match(await t.text('#postForm'), /Нужен заголовок/);
     await fill('#postForm [name="title"]', '<b>Весна</b> <img src=x onerror="window.hacked=3">');
     await press('#postForm [type="submit"]');
-    await toastSays('Добавьте хотя бы одно фото');
+    assert.match(await t.text('#postForm'), /Добавьте хотя бы одно фото/);
+    assert.doesNotMatch(await t.text('#postForm'), /Нужен заголовок/);
     await fill('#postForm [name="content"]', 'Первый **абзац**.\n\nВторой <script>window.hacked=4</script>');
     assert.match(await t.text('#postPreview'), /<b>Весна<\/b>.*Первый абзац\. Второй <script>/);
     await press('#pickPhotos');
@@ -321,13 +504,19 @@ export function addAdminChecks(check, t) {
     await press('#pickerGrid .picker-tile:nth-child(1)');
     await press('#pickerDone');
     await t.page.until('фото в записи', () => document.querySelectorAll('.thumb-tile').length === 2);
-    await press('.thumb-tile:nth-child(2) [data-photo="cover"]');
+    const order = () => t.page.run(() => [...document.querySelectorAll('.thumb-tile img')].map(i => i.src));
+    const first = await order();
+    await press('.thumb-tile:nth-child(2) [data-photo="left"]');
+    assert.deepEqual(await order(), [...first].reverse());
+    await drag('.thumb-tile:nth-child(2)', '.thumb-tile:nth-child(1)');
+    assert.deepEqual(await order(), first);
     const images = await t.page.run(() => [...document.querySelectorAll('.thumb-tile img')].map(i => i.src));
     await press('#postForm [type="submit"]');
     await toastSays('Сохранено');
     let s = await state();
     const id = Object.keys(s.posts_ru).find(k => s.posts_ru[k].title.startsWith('<b>'));
     assert.equal(s.posts_ru[id].images.length, 2);
+    assert.match(s.posts_ru[id].date, /^\d{1,2} [а-я]+ \d{4}$/);
     assert.ok(images[0].endsWith(s.posts_ru[id].img.split('/').pop()));
     assert.equal(s.posts_ru[id].excerpt, 'Первый абзац. Второй <script>window.hacked=4</script>');
     assert.deepEqual([s.posts_en[id].title, s.posts_en[id].content, s.posts_en[id].images], ['', '', s.posts_ru[id].images]);
@@ -346,6 +535,8 @@ export function addAdminChecks(check, t) {
     await toastSays('Копия');
     assert.equal(await t.count('#postGrid .card'), 5);
     await press(`#postGrid .card[data-id="${id}"] [data-post="delete"]`);
+    await asks('обеих версиях');
+    await answer(true);
     await toastSays('Удалено');
     assert.equal((await state()).posts_ru[id], undefined);
     await undo();
@@ -415,7 +606,7 @@ export function addAdminChecks(check, t) {
       const now = Date.now;
       Date.now = () => now() + 60000;
     });
-    await fill('#photoSection', 'people');
+    await toSection('people');
     await toastSays('Люди');
     const s = await state();
     assert.equal(s.hidden.p5000, undefined);
@@ -457,9 +648,9 @@ export function addAdminChecks(check, t) {
     await t.page.run(() => { window.demo.delay = 1500; });
     await press('#textsForm [type="submit"]');
     await toastSays('Сохраняю');
-    t.page.acceptDialogs = false;
     await press('.admin-nav [data-tab="photos"]');
-    assert.equal(t.page.dialogs.length, 1);
+    await asks('не сохранены');
+    await answer(false);
     await toastSays('Сохранено');
     await press('.admin-nav [data-tab="photos"]');
     assert.ok(await t.count('#tab-photos.active'));
@@ -470,10 +661,9 @@ export function addAdminChecks(check, t) {
     await press('[data-post-lang="en"]');
     const before = await state(), selector = '#postGrid .card[data-id="item_1787566000000"]';
     assert.match(await t.text(selector), /Нет перевода/);
-    t.page.acceptDialogs = false;
     await press(`${selector} [data-post="delete"]`);
-    await wait(150);
-    assert.match(t.page.dialogs.at(-1) ?? 'не спросили', /обеих версиях/);
+    await asks('обеих версиях');
+    await answer(false);
     assert.deepEqual(await state(), before);
   });
 
@@ -514,8 +704,9 @@ export function addAdminChecks(check, t) {
     await t.page.until('причина названа', () => /не бэкап/i.test(document.querySelector('#importReport').innerText));
     assert.deepEqual(await state(), changed);
     await setFiles('#importInput', [good]);
+    await asks('Сейчас 41 фото, в файле 43');
+    await answer(true);
     await toastSays('Данные заменены');
-    assert.match(t.page.dialogs.at(-1), /Сейчас 41 фото, в файле 43/);
     assert.deepEqual(await state(), before);
     assert.equal(Object.keys(JSON.parse(await saved()).photos).length, 29);
   }));

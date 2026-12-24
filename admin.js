@@ -1,4 +1,4 @@
-// Админка: вход, вкладки и меню на телефоне. Сами вкладки лежат в папке admin
+// Админка: вход и вкладки. Сами вкладки лежат в папке admin
 import { ADMIN_UID } from './config.js';
 import { demoBackend, isDemo } from './admin/demo.js';
 import { store } from './admin/store.js';
@@ -11,21 +11,19 @@ import './admin/menu.js';
 import './admin/journal.js';
 import './admin/backup.js';
 
-const overlay = $('#loginOverlay'), dashboard = $('#dashboard'), main = $('.main-content'), loginError = $('#loginError');
+const overlay = $('#loginOverlay'), dashboard = $('#dashboard'), main = $('main'), loginError = $('#loginError');
 
 /* ---------- вкладки ---------- */
-function openTab(name) {
+async function openTab(name) {
   const current = $('.tab-content.active')?.id.slice(4);
-  if (name !== current && current === 'texts' && !canLeaveTexts()) return;
+  if (name !== current && current === 'texts' && !await canLeaveTexts()) return;
   for (const a of $$('.admin-nav a')) {
     a.classList.toggle('active', a.dataset.tab === name);
     if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   for (const tab of $$('.tab-content')) tab.classList.toggle('active', tab.id === `tab-${name}`);
-  document.body.dataset.shown = name;
   history.replaceState(null, '', `#${name}`);
-  if (name !== current) { main.scrollTop = 0; scrollTo(0, 0); }
-  toggleDrawer(false);
+  if (name !== current) scrollTo(0, 0);
 }
 document.addEventListener('click', e => {
   const name = e.target.closest('[data-tab]')?.dataset.tab;
@@ -33,19 +31,6 @@ document.addEventListener('click', e => {
   e.preventDefault();
   openTab(name);
 });
-
-/* ---------- меню на телефоне ---------- */
-const sidebar = $('.sidebar'), burger = $('#burgerAdminBtn'), phone = matchMedia('(max-width: 860px)');
-function toggleDrawer(open) {
-  sidebar.classList.toggle('open', open);
-  sidebar.inert = phone.matches && !open;   // спрятанное меню не ловит фокус
-  $('#sidebarBackdrop').classList.toggle('show', open);
-  burger.setAttribute('aria-expanded', open);
-}
-burger.addEventListener('click', () => toggleDrawer(!sidebar.classList.contains('open')));
-$('#sidebarBackdrop').addEventListener('click', () => toggleDrawer(false));
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && sidebar.classList.contains('open')) { toggleDrawer(false); burger.focus(); } });
-phone.addEventListener('change', () => toggleDrawer(false));
 
 /* ---------- вход ---------- */
 function showLogin(message = '') {

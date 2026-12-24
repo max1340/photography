@@ -43,12 +43,15 @@ function parseDate(text) {
   return index < 0 || !year || !day ? null : Date.UTC(year, index, day);
 }
 export const postTime = post => parseDate(post.date) ?? Number(post.id?.match(/\d{13}/)?.[0] ?? 0);
+const inWords = (time, lang) => new Date(time).toLocaleDateString(lang === 'en' ? 'en-US' : 'ru-RU',
+  { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).replace(/\s*г\.$/, '');
 export function postDate(post, lang) {
   const time = parseDate(post.date);
-  if (time === null) return post.date ?? '';
-  return new Date(time).toLocaleDateString(lang === 'en' ? 'en-US' : 'ru-RU',
-    { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).replace(/\s*г\.$/, '');
+  return time === null ? post.date ?? '' : inWords(time, lang);
 }
+// День для поля календаря: '2026-08-05', и обратно словами
+export const dayOf = time => new Date(time).toISOString().slice(0, 10);
+export const dateText = (day, lang) => (day ? inWords(Date.parse(`${day}T00:00:00Z`), lang) : '');
 
 export const instagramName = s =>
   String(s ?? '').trim().match(/^(?:(?:https?:\/\/)?(?:www\.)?instagram\.com\/|@)?([\w.]+)\/?(?:\?.*)?$/)?.[1] ?? '';
