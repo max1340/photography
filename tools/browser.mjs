@@ -49,9 +49,12 @@ export async function startEdge() {
     const waiting = new Map(), errors = [], dialogs = [];
     let id = 0, loaded = () => {};
     const send = (method, params = {}) => new Promise((done, fail) => {
+      if (socket.readyState !== WebSocket.OPEN) { fail(new Error('вкладка закрыта')); return; }
       waiting.set(++id, { done, fail });
       socket.send(JSON.stringify({ id, method, params }));
     });
+    // Вкладка может исчезнуть раньше, чем ответит. Без этого проверка ждала бы вечно
+    socket.onclose = () => { for (const w of waiting.values()) w.fail(new Error('вкладка закрылась')); waiting.clear(); };
     socket.onmessage = ({ data }) => {
       const m = JSON.parse(data);
       if (m.id) {

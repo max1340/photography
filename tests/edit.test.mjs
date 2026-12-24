@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyUpdates, invert, editPhoto, postsUsing, savePost, duplicatePost, removePost, autoExcerpt
+  applyUpdates, invert, editPhoto, postsUsing, savePost, duplicatePost, removePost, autoExcerpt, arrived, overlap
 } from '../admin/ops.js';
 
 const photo = (id, extra = {}) => ({ id, url: `https://x/upload/${id}.jpg`, w: 300, h: 200, name: id + '.jpg', date: Date.UTC(2024, 4, 12, 18, 30), ...extra });
@@ -55,4 +55,22 @@ test('краткое описание собирается из текста п�
   const long = autoExcerpt('слово '.repeat(40));
   assert.ok(long.length <= 101 && long.endsWith('слово…'), long);
   assert.equal(autoExcerpt(''), '');
+});
+
+test('дошла ли запись: порядок полей и пустые списки не важны', () => {
+  const updates = { 'photos/n': { id: 'n', url: 'u', title: { ru: 'Я' }, tags: [] }, 'hidden/n': null, 'site/home': ['n', 'a'] };
+  const inBase = { photos: { n: { title: { ru: 'Я' }, url: 'u', id: 'n' } }, site: { home: ['n', 'a'] } };
+  assert.equal(arrived(inBase, updates), true);
+  assert.equal(arrived({ ...inBase, hidden: { n: { id: 'n' } } }, updates), false);
+  assert.equal(arrived({ ...inBase, site: { home: ['a', 'n'] } }, updates), false);
+  assert.equal(arrived({}, { 'site/home': [], 'hidden/n': null }), true);
+  assert.equal(arrived({ site: { journal: false } }, { 'site/journal': true }), false);
+  assert.equal(arrived({}, { 'site/journal': false }), false);
+});
+
+test('какие изменения задевают друг друга', () => {
+  assert.equal(overlap({ 'site/home': 1 }, { 'site/home': 2, 'photos/a': 1 }), true);
+  assert.equal(overlap({ 'photos/a': 1 }, { photos: {} }), true);
+  assert.equal(overlap({ photos: {} }, { 'photos/a': 1 }), true);
+  assert.equal(overlap({ 'photos/a': 1 }, { 'photos/ab': 1, 'hidden/a': 1 }), false);
 });

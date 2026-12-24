@@ -1,7 +1,7 @@
 // Бэкап: скачать всё одним файлом и вернуть обратно
 import { countPhotos, PARTS, validateBackup } from './ops.js';
 import { store } from './store.js';
-import { $ } from './ui.js';
+import { $, toast } from './ui.js';
 
 const input = $('#importInput'), report = $('#importReport');
 const photosIn = data => Object.keys(data.photos ?? {}).length + Object.keys(data.hidden ?? {}).length;
@@ -29,6 +29,7 @@ async function restore(file) {
   try { data = JSON.parse(await file.text()); } catch { return explain(['Это не бэкап сайта']); }
   const { ok, errors } = validateBackup(data);
   if (!ok) return explain(errors);
+  if (!await store.refresh()) return explain(['Нет связи с базой, проверьте интернет']);
   if (!confirm(`Заменить все данные? Сейчас ${photosIn(store.state)} фото, в файле ${photosIn(data)}`)) return;
   if (Object.keys(store.state).length) download();   // нынешние данные на всякий случай остаются в файле
   await store.act(() => {
@@ -37,6 +38,8 @@ async function restore(file) {
   }, 'Данные заменены');
 }
 
-$('#exportBtn').addEventListener('click', download);
+$('#exportBtn').addEventListener('click', async () => {
+  if (await store.refresh()) download(); else toast('Бэкап не скачан, проверьте интернет');
+});
 $('#importBtn').addEventListener('click', () => input.click());
 input.addEventListener('change', () => { const [file] = input.files; input.value = ''; if (file) restore(file); });

@@ -154,28 +154,32 @@ form.addEventListener('submit', async e => {
 
 /* ---------- загрузка ---------- */
 const input = $('#uploadInput'), zone = $('#uploadZone'), progress = $('#uploadProgress'), report = $('#uploadReport');
-let uploading = false;
+const waiting = [];   // файлы, добавленные во время загрузки, ждут здесь
+let uploading = false, total = 0, done = 0;
+const tell = () => { progress.textContent = `Загружено ${done} из ${total}`; };
 
 async function upload(files) {
-  if (uploading || !files.length) return;
-  uploading = input.disabled = true;
+  if (!files.length) return;
+  waiting.push(...files);
+  total += files.length;
+  tell();
+  if (uploading) return;
+  uploading = true;
   report.hidden = true;
   const added = [], failed = [];
-  let done = 0;
-  const tell = () => { progress.textContent = `Загружено ${done} из ${files.length}`; };
-  tell();
-  await uploadFiles(files, {
+  while (waiting.length) await uploadFiles(waiting.splice(0), {
     send: store.upload,
     async onDone(result) {
       // Каждое фото записывается сразу: если закрыть страницу на середине, готовые не пропадут
       if (!result.photo) failed.push(result);
-      else if (await store.act(s => ops.addHidden(s, [result.photo]))) added.push(result.photo.id);
+      else if (await store.act(s => ops.addHidden(s, [result.photo]), null, null, { quiet: true })) added.push(result.photo.id);
       else failed.push({ name: result.photo.name, reason: 'Не записалось, загрузите ещё раз' });
       done++;
       tell();
     }
   });
-  uploading = input.disabled = false;
+  uploading = false;
+  total = done = 0;
   progress.textContent = '';
   report.hidden = !failed.length;
   report.innerHTML = failed.map(f => `<p><b>${escapeHtml(f.name)}</b> ${escapeHtml(f.reason)}</p>`).join('');

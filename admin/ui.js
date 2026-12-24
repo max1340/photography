@@ -4,12 +4,15 @@ export const $$ = (selector, root = document) => [...root.querySelectorAll(selec
 
 /* ---------- уведомления ---------- */
 const box = $('#toast');
-let timer;
+let timer, current;
 
 // Пока открыто окно, нажать можно только внутри него, поэтому уведомление переезжает туда
 const placeToast = () => ($$('dialog[open]').at(-1) ?? document.body).append(box);
 
-export function toast(text, action) {
+// Возвращает функцию, которая убирает именно это уведомление, если его ещё не сменило другое.
+// stay: не исчезает само
+export function toast(text, action, { stay = false } = {}) {
+  const mine = current = {};
   clearTimeout(timer);
   placeToast();
   box.replaceChildren(text);
@@ -19,7 +22,8 @@ export function toast(text, action) {
     box.append(button);
   }
   box.classList.add('show');
-  timer = setTimeout(hideToast, action ? 8000 : 4000);
+  if (!stay) timer = setTimeout(hideToast, action ? 8000 : 4000);
+  return () => { if (current === mine) hideToast(); };
 }
 function hideToast() {
   clearTimeout(timer);

@@ -19,6 +19,21 @@ export function applyUpdates(state, updates) {
 export const invert = (state, updates) => Object.fromEntries(
   Object.keys(updates).map(path => [path, path.split('/').reduce((v, key) => v?.[key], state) ?? null]));
 
+// Задевают ли два списка изменений одно и то же место в базе
+export function overlap(a, b) {
+  const inside = (x, y) => x === y || x.startsWith(y + '/');
+  return Object.keys(a).some(x => Object.keys(b).some(y => inside(x, y) || inside(y, x)));
+}
+
+// База не хранит пустые списки и отдаёт поля в своём порядке, поэтому сравнивается только содержание
+function content(value) {
+  if (value === null || typeof value !== 'object') return value ?? undefined;
+  const filled = Object.entries(value).map(([key, v]) => [key, content(v)]).filter(([, v]) => v !== undefined);
+  return filled.length ? filled.sort(([x], [y]) => (x < y ? -1 : 1)) : undefined;
+}
+export const arrived = (state, updates) => Object.entries(updates).every(([path, value]) =>
+  same(content(path.split('/').reduce((v, key) => v?.[key], state)), content(value)));
+
 /* ---------- помощники ---------- */
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const homeOf = state => state.site?.home ?? [];

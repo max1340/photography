@@ -45,8 +45,14 @@ grid.addEventListener('click', e => {
   const action = e.target.closest('[data-post]')?.dataset.post, id = e.target.closest('.card')?.dataset.id;
   if (action === 'edit') openEditor(id);
   if (action === 'copy') store.act(s => duplicatePost(s, id, newId()), 'Копия готова');
-  if (action === 'delete') store.act(() => removePost(id), 'Удалено');
+  if (action === 'delete') remove(id);
 });
+
+function remove(id) {
+  // На другом языке текст с этого экрана не виден, поэтому о нём спрашиваем
+  if (postIn(otherOf(lang), id)?.title && !confirm('Запись исчезнет в обеих версиях, русской и английской. Удалить?')) return;
+  store.act(() => removePost(id), 'Удалено');
+}
 
 /* ---------- редактор ---------- */
 const dialog = $('#postDialog'), form = $('#postForm'), field = name => form.elements.namedItem(name);

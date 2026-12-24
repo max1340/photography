@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseExifDate, fitSize, inParallel } from '../admin/upload.js';
+import { parseExifDate, fitSize, inParallel, sendToCloudinary } from '../admin/upload.js';
 
 test('дата съёмки из файла', () => {
   assert.equal(parseExifDate('2024:05:12 18:30:00'), Date.UTC(2024, 4, 12, 18, 30));
@@ -25,4 +25,13 @@ test('файлы идут по три сразу, порядок результ�
   });
   assert.deepEqual(out, [50, 10, 40, 20, 30, 60, 70]);
   assert.equal(most, 3);
+});
+
+test('почему фото не загрузилось, сказано без технических слов', async t => {
+  const file = { blob: new Blob(['x']), name: 'a.jpg' };
+  t.mock.method(console, 'warn', () => {});
+  const net = t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Failed to fetch'); });
+  await assert.rejects(sendToCloudinary(file), { message: 'Не загрузилось, проверьте интернет' });
+  net.mock.mockImplementation(async () => Response.json({ error: { message: 'File size too large' } }, { status: 400 }));
+  await assert.rejects(sendToCloudinary(file), { message: 'Cloudinary не принял этот файл' });
 });

@@ -60,9 +60,10 @@ export async function sendToCloudinary({ blob, name }) {
   const form = new FormData();
   form.append('file', blob, name);
   form.append('upload_preset', UPLOAD_PRESET);
-  const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD}/image/upload`, { method: 'POST', body: form, signal: AbortSignal.timeout(180000) });
-  const data = await res.json();
-  if (!data.secure_url) throw new Error(data.error?.message ?? `ответ ${res.status}`);
+  const data = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD}/image/upload`, { method: 'POST', body: form, signal: AbortSignal.timeout(180000) })
+    .then(res => res.json())
+    .catch(e => { console.warn(e); throw new Error('Не загрузилось, проверьте интернет'); });
+  if (!data.secure_url) { console.warn(data); throw new Error('Cloudinary не принял этот файл'); }
   return { url: data.secure_url, w: data.width, h: data.height };
 }
 
@@ -75,7 +76,7 @@ export async function uploadFiles(files, { send = sendToCloudinary, onDone = () 
     try {
       const small = await shrink(file).catch(() => { throw new Error('Браузер не открывает этот формат, сохраните фото в JPEG'); });
       const date = await shotDate(file) ?? Date.now();
-      const sent = await send({ ...small, name: file.name }).catch(e => { throw new Error(`Не загрузилось, проверьте интернет (${e.message})`); });
+      const sent = await send({ ...small, name: file.name });
       result = { photo: { id: newId(), url: sent.url, w: sent.w, h: sent.h, name: file.name, date } };
     } catch (e) { result = { name: file.name, reason: e.message }; }
     await onDone(result);

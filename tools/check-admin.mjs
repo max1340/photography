@@ -371,6 +371,112 @@ export function addAdminChecks(check, t) {
     assert.equal(await seen(), false);
   });
 
+  /* ---------- находки ревью ---------- */
+  const writeJpegs = async (dir, ...names) => {
+    const { data } = await t.page.send('Page.captureScreenshot', { format: 'jpeg', quality: 40 });
+    const files = names.map(name => path.join(dir, name));
+    await Promise.all(files.map(f => fs.writeFile(f, Buffer.from(data, 'base64'))));
+    return files;
+  };
+  const addedNames = async () => Object.values((await state()).hidden).map(p => p.name).filter(n => !/^IMG_/.test(n)).sort();
+
+  check('admin', 'вторая пачка фото во время загрузки не пропадает', async () => inFolder(async dir => {
+    await openAdmin();
+    const [first, second] = await writeJpegs(dir, 'a.jpg', 'b.jpg');
+    await t.page.run(() => { window.demo.delay = 500; });
+    await setFiles('#uploadInput', [first]);
+    await t.page.until('загрузка идёт', () => /из 1/.test(document.querySelector('#uploadProgress').innerText));
+    await setFiles('#uploadInput', [second]);
+    await toastSays('Загружено 2');
+    assert.deepEqual(await addedNames(), ['a.jpg', 'b.jpg']);
+    assert.equal(await t.text('#photoCount'), 'Выбрано 2');
+  }));
+
+  check('admin', 'ответ базы потерялся: фото не просят загрузить второй раз', async () => inFolder(async dir => {
+    await openAdmin();
+    const files = await writeJpegs(dir, 'a.jpg');
+    await t.page.run(() => { window.demo.lost = true; });
+    await setFiles('#uploadInput', files);
+    await toastSays('Загружено 1');
+    assert.equal(await t.page.run(() => document.querySelector('#uploadReport').hidden), true);
+    assert.deepEqual(await addedNames(), ['a.jpg']);
+    await press('[data-act="reset"]');
+    await pick('p0009');
+    await press('[data-act="unpublish"]');
+    await t.page.until('на экране то, что в базе', () => /30/.test(document.querySelector('[data-filter="on"]').innerText));
+  }));
+
+  check('admin', 'вкладка не скрывалась, а с телефона уже поменяли: правки не затираются', async () => {
+    await openAdmin();
+    await pick('p5000');
+    await t.page.run(() => {
+      const { hidden, site } = window.demo.state();
+      window.demo.put({ 'hidden/p5000': null, 'photos/p5000': hidden.p5000, 'site/home': [...site.home, 'p5000'], 'site/counts': { all: 32, people: 1 } });
+      const now = Date.now;
+      Date.now = () => now() + 60000;
+    });
+    await fill('#photoSection', 'people');
+    await toastSays('Люди');
+    const s = await state();
+    assert.equal(s.hidden.p5000, undefined);
+    assert.ok(s.photos.p5000.sections.people);
+    assert.deepEqual([s.site.counts, s.site.home.at(-1)], [{ all: 32, people: 2 }, 'p5000']);
+  });
+
+  check('admin', '«Отменить» остаётся, пока новое действие его не задевает', async () => inFolder(async dir => {
+    await openAdmin();
+    const files = await writeJpegs(dir, 'a.jpg');
+    const before = await state();
+    await pick('p5000');
+    await press('[data-act="publish"]');
+    await toastSays('На сайте');
+    // Сообщение «Загружено» заменит кнопку, поэтому смотрим на неё в тот миг, когда фото уже записано
+    await t.page.run(() => {
+      const box = document.querySelector('#toast'), put = window.demo.writes.push.bind(window.demo.writes);
+      window.demo.writes.push = (...x) => { window.sawUndo = Boolean(box.querySelector('.toast-act-btn') && box.classList.contains('show')); return put(...x); };
+    });
+    await setFiles('#uploadInput', files);
+    await toastSays('Загружено 1');
+    assert.equal(await t.page.run(() => window.sawUndo), true);
+    assert.ok(before.hidden.p5000);
+  }));
+
+  check('admin', '«Отменить» не стирает то, что сделано после', async () => {
+    await openAdmin('home');
+    const { home } = (await state()).site;
+    await press(`.fav[data-id="${home[5]}"] [data-off]`);
+    await toastSays('Убрано с главной');
+    await press(`.fav[data-id="${home[0]}"] [data-step="1"]`);
+    await t.page.until('переставлено', id => window.demo.state().site.home[1] === id, home[0]);
+    await t.page.until('кнопка ушла', () => !document.querySelector('.toast.show .toast-act-btn'));
+  });
+
+  check('admin', 'медленная связь: видно «Сохраняю», тексты считаются несохранёнными до ответа', async () => {
+    await openAdmin('texts');
+    await fill('#textsForm [name="email"]', 'a@b.co');
+    await t.page.run(() => { window.demo.delay = 1500; });
+    await press('#textsForm [type="submit"]');
+    await toastSays('Сохраняю');
+    t.page.acceptDialogs = false;
+    await press('.admin-nav [data-tab="photos"]');
+    assert.equal(t.page.dialogs.length, 1);
+    await toastSays('Сохранено');
+    await press('.admin-nav [data-tab="photos"]');
+    assert.ok(await t.count('#tab-photos.active'));
+  });
+
+  check('admin', 'запись на двух языках удаляется только с подтверждением', async () => {
+    await openAdmin('journal');
+    await press('[data-post-lang="en"]');
+    const before = await state(), selector = '#postGrid .card[data-id="item_1787566000000"]';
+    assert.match(await t.text(selector), /Нет перевода/);
+    t.page.acceptDialogs = false;
+    await press(`${selector} [data-post="delete"]`);
+    await wait(150);
+    assert.match(t.page.dialogs.at(-1) ?? 'не спросили', /обеих версиях/);
+    assert.deepEqual(await state(), before);
+  });
+
   /* ---------- бэкап ---------- */
   check('admin', 'бэкап: туда и обратно одно и то же, испорченный файл ничего не меняет', async () => inFolder(async dir => {
     await openAdmin();
@@ -383,10 +489,16 @@ export function addAdminChecks(check, t) {
       }
       throw new Error('файл не скачался');
     };
+    await t.page.run(() => window.demo.put({ 'site/journal': false, 'site/contacts/email': 'new@phone.co' }));
+    await t.page.run(() => { window.demo.fail = true; });
+    await press('#exportBtn');
+    await toastSays('Бэкап не скачан');
+    await t.page.run(() => { window.demo.fail = false; });
     const before = await state();
     await press('#exportBtn');
     const backup = await saved(), good = path.join(dir, 'good.json'), bad = path.join(dir, 'bad.json');
     assert.equal(JSON.parse(backup).version, 2);
+    assert.equal(JSON.parse(backup).site.contacts.email, 'new@phone.co', 'в бэкапе нет правки с телефона');
     await fs.writeFile(good, backup);
     await pick('p0009', 'p0010');
     await press('[data-act="delete"]');

@@ -4,7 +4,7 @@ import { store } from './store.js';
 import { $, toast } from './ui.js';
 
 const form = $('#textsForm'), field = name => form.elements.namedItem(name);
-let dirty = false;
+let dirty = false, edits = 0;
 
 function fill({ site }) {
   if (dirty) return;
@@ -28,7 +28,7 @@ export function canLeaveTexts() {
 }
 addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
-form.addEventListener('input', () => { dirty = true; });
+form.addEventListener('input', () => { dirty = true; edits++; });
 form.addEventListener('submit', async e => {
   e.preventDefault();
   const value = name => field(name).value.trim(), instagram = value('instagram');
@@ -41,6 +41,7 @@ form.addEventListener('submit', async e => {
     'site/about': { ru: value('about_ru'), en: value('about_en') },
     'site/contacts': { place: { ru: value('place_ru'), en: value('place_en') }, instagram, email: value('email') }
   };
-  dirty = false;
-  if (!await store.act(() => updates, 'Сохранено')) dirty = true;
+  // До ответа базы тексты считаются несохранёнными, а дописанное за это время остаётся несохранённым и дальше
+  const sent = edits;
+  if (await store.act(() => updates, 'Сохранено') && sent === edits) dirty = false;
 });
