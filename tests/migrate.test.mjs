@@ -71,3 +71,10 @@ test('работа без фото в банке не теряется, а не�
   assert.throws(() => convert(old, {}, { home: [], hide: [] }), /размер/);
   assert.throws(() => convert(old, sizes, { home: ['net.jpg'], hide: [] }), /net\.jpg/);
 });
+
+test('русская запись в английском журнале не показывается: фото остаются, текст пустой', () => {
+  const ru = { id: 'p9', title: 'Озеро', content: 'Текст', excerpt: 'Коротко', date: '01 ФЕВРАЛЯ 2026', img: 'u', images: ['u'] };
+  const both = convert({ ...old, posts_ru: { p9: ru }, posts_en: { p9: ru } }, sizes, { home: [], hide: [] });
+  assert.deepEqual(both.posts_ru.p9, ru);
+  assert.deepEqual(both.posts_en.p9, { ...ru, title: '', content: '', excerpt: '' });
+});

@@ -28,6 +28,9 @@ function both(ru, en) {
   return Object.keys(field).length ? field : null;
 }
 
+// Запись, которую так и не перевели, в английском журнале остаётся без текста и потому не показывается
+const untranslated = p => (cyrillic.test(p.title ?? '') ? { ...p, title: '', content: '', excerpt: '' } : p);
+
 export function convert(old, sizes, { home, hide }) {
   const bank = Object.values(old.bank ?? {}), bankByUrl = new Map(bank.map(b => [normUrl(b.url), b]));
   const photos = {}, hidden = {}, used = new Set();
@@ -64,7 +67,7 @@ export function convert(old, sizes, { home, hide }) {
   site.counts = countPhotos({ photos, site });
   return {
     version: 2, exportedAt: new Date().toISOString(), photos, hidden, site,
-    posts_ru: old.posts_ru ?? {}, posts_en: old.posts_en ?? {}
+    posts_ru: old.posts_ru ?? {}, posts_en: Object.fromEntries(Object.entries(old.posts_en ?? {}).map(([id, p]) => [id, untranslated(p)]))
   };
 }
 

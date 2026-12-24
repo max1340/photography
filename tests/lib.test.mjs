@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   pickText, escapeHtml, renderMarkup, normUrl, imageUrl, sortPhotos, groupByYear,
-  showYears, splitRows, hangHome, menuSections
+  showYears, splitRows, hangHome, menuSections, imageSet, postTime, postDate, instagramName
 } from '../lib.js';
 
 const day = 86400000;
@@ -93,4 +93,37 @@ test('в меню только включённые разделы, в кото�
   assert.deepEqual(menuSections({ sections: [{ ...people, on: false }], counts: { people: 1 } }), []);
   assert.deepEqual(menuSections({}), []);
   assert.deepEqual(menuSections(null), []);
+});
+
+test('браузер получает настоящую ширину каждого размера картинки', () => {
+  const url = 'https://res.cloudinary.com/x/image/upload/v1/a.jpg';
+  const widths = p => imageSet({ url, ...p }).split(', ').map(s => s.split(' ').pop());
+  assert.deepEqual(widths({ w: 3000, h: 2000 }), ['1200w', '2400w']);
+  assert.deepEqual(widths({ w: 1280, h: 1920 }), ['800w', '1280w']);
+  assert.deepEqual(widths({ w: 900, h: 600 }), ['900w']);
+  assert.match(imageSet({ url, w: 3000, h: 2000 }), /w_1200,h_1200\/v1\/a\.jpg 1200w, .*w_2400/);
+});
+
+test('дата записи журнала понимается на двух языках', () => {
+  assert.equal(postTime({ id: 'post_2', date: '25 АВГУСТА 2026' }), Date.UTC(2026, 7, 25));
+  assert.equal(postTime({ id: 'post_2', date: 'AUGUST 03, 2026' }), Date.UTC(2026, 7, 3));
+  assert.equal(postTime({ id: 'post_2', date: '1 мая 2025' }), Date.UTC(2025, 4, 1));
+  assert.equal(postTime({ id: 'post_2', date: '9 марта 2025' }), Date.UTC(2025, 2, 9));
+  assert.equal(postTime({ id: 'item_1787660518115', date: 'весной' }), 1787660518115);
+  assert.equal(postTime({ id: 'post_2' }), 0);
+});
+
+test('дата записи журнала показывается спокойно, без заглавных', () => {
+  assert.equal(postDate({ id: 'p', date: '01 ФЕВРАЛЯ 2026' }, 'ru'), '1 февраля 2026');
+  assert.equal(postDate({ id: 'p', date: 'AUGUST 03, 2026' }, 'en'), 'August 3, 2026');
+  assert.equal(postDate({ id: 'p', date: 'Весна' }, 'ru'), 'Весна');
+  assert.equal(postDate({ id: 'p' }, 'ru'), '');
+});
+
+test('имя в Instagram берётся из любой записи', () => {
+  for (const s of ['@max.photo', 'max.photo', ' https://www.instagram.com/max.photo/?hl=en ', 'instagram.com/max.photo'])
+    assert.equal(instagramName(s), 'max.photo');
+  assert.equal(instagramName(''), '');
+  assert.equal(instagramName(undefined), '');
+  assert.equal(instagramName('javascript:alert(1)'), '');
 });

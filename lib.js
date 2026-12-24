@@ -23,6 +23,36 @@ export function imageUrl(url, size) {
   return normUrl(url).replace('/image/upload/', `/image/upload/f_auto,q_auto,c_limit,w_${px},h_${px}/`);
 }
 
+// Список размеров для srcset. Маленькое фото Cloudinary не увеличивает, поэтому ширина настоящая
+export function imageSet(photo) {
+  const widths = new Map();
+  for (const size of ['m', 'l']) {
+    const width = Math.round(photo.w * Math.min(1, SIZES[size] / Math.max(photo.w, photo.h)));
+    if (!widths.has(width)) widths.set(width, `${imageUrl(photo.url, size)} ${width}w`);
+  }
+  return [...widths.values()].join(', ');
+}
+
+/* ---------- журнал и контакты ---------- */
+const MONTHS = ['янв jan', 'фев feb', 'мар mar', 'апр apr', 'мая май may', 'июн jun', 'июл jul', 'авг aug', 'сен sep', 'окт oct', 'ноя nov', 'дек dec'];
+
+// Дата записи хранится строкой: «25 АВГУСТА 2026» или «AUGUST 03, 2026»
+function parseDate(text) {
+  const s = String(text ?? '').toLowerCase(), month = s.match(/[a-zа-яё]{3}/)?.[0];
+  const index = MONTHS.findIndex(m => m.split(' ').includes(month)), year = s.match(/\d{4}/)?.[0], day = s.match(/\b\d{1,2}\b/)?.[0];
+  return index < 0 || !year || !day ? null : Date.UTC(year, index, day);
+}
+export const postTime = post => parseDate(post.date) ?? Number(post.id?.match(/\d{13}/)?.[0] ?? 0);
+export function postDate(post, lang) {
+  const time = parseDate(post.date);
+  if (time === null) return post.date ?? '';
+  return new Date(time).toLocaleDateString(lang === 'en' ? 'en-US' : 'ru-RU',
+    { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).replace(/\s*г\.$/, '');
+}
+
+export const instagramName = s =>
+  String(s ?? '').trim().match(/^(?:(?:https?:\/\/)?(?:www\.)?instagram\.com\/|@)?([\w.]+)\/?(?:\?.*)?$/)?.[1] ?? '';
+
 /* ---------- списки ---------- */
 export const sortPhotos = list => [...list].sort((a, b) => b.date - a.date || (a.id < b.id ? 1 : -1));
 

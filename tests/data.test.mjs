@@ -7,6 +7,13 @@ let db, read;
 before(async () => { db = await startFakeDb({ mode: 'seed', port: 0 }); read = createReader(db.url); });
 after(() => db.close());
 
+// Своя база на один тест: закрывается и тогда, когда тест упал
+async function own(t, options) {
+  const own = await startFakeDb({ port: 0, ...options });
+  t.after(() => own.close());
+  return own;
+}
+
 test('главная берёт только избранные фото и в своём порядке', async () => {
   const site = await read.getSite();
   db.requests.length = 0;
@@ -33,16 +40,21 @@ test('записи журнала без заголовка на этом язы
   assert.ok(en.length > 0 && en.every(p => p.title.trim()));
 });
 
-test('пустая база даёт пустые списки, а не ошибку', async () => {
-  const empty = await startFakeDb({ mode: 'empty', port: 0 }), r = createReader(empty.url);
+test('пустая база даёт пустые списки, а не ошибку', async t => {
+  const empty = await own(t, { mode: 'empty' }), r = createReader(empty.url);
   assert.deepEqual(await r.getSite(), {});
   assert.deepEqual(await r.getPhotos(), []);
   assert.deepEqual(await r.getPosts('ru'), []);
-  await empty.close();
 });
 
-test('сбой базы виден как ошибка', async () => {
-  const down = await startFakeDb({ mode: 'down', port: 0 });
+test('сбой базы виден как ошибка', async t => {
+  const down = await own(t, { mode: 'down' });
   await assert.rejects(createReader(down.url).getPhotos());
-  await down.close();
+});
+
+test('записи журнала идут от новых к старым по дате, а не по номеру', async t => {
+  const rec = (id, date) => ({ id, date, title: id, content: '', images: [] });
+  const state = { posts_ru: { post_2: rec('post_2', '25 АВГУСТА 2026'), post_3: rec('post_3', '21 ИЮЛЯ 2026'), item_1787660518115: rec('item_1787660518115', '01 ФЕВРАЛЯ 2026') } };
+  const db2 = await own(t, { state });
+  assert.deepEqual((await createReader(db2.url).getPosts('ru')).map(p => p.id), ['post_2', 'post_3', 'item_1787660518115']);
 });

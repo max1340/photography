@@ -1,5 +1,6 @@
 // Чтение базы для витрины: обычные запросы, без библиотеки Firebase
-import { sortPhotos } from './lib.js';
+import { DB_URL } from './config.js';
+import { postTime, sortPhotos } from './lib.js';
 
 export function createReader(base) {
   async function get(path, query = '') {
@@ -14,7 +15,11 @@ export function createReader(base) {
     getLatest: async n => sortPhotos(list(await get('photos', `?orderBy="date"&limitToLast=${n}`))),
     getHomePhotos: async site =>
       (await Promise.all((site.home ?? []).map(id => get(`photos/${encodeURIComponent(id)}`)))).filter(Boolean),
-    // Новые записи сверху: id начинается со времени создания
-    getPosts: async lang => list(await get(`posts_${lang}`)).filter(p => p.title?.trim()).sort((a, b) => (a.id < b.id ? 1 : -1))
+    getPosts: async lang => list(await get(`posts_${lang}`)).filter(p => p.title?.trim()).sort((a, b) => postTime(b) - postTime(a))
   };
 }
+
+// На своём компьютере адрес базы можно подменить для проверок, на настоящем сайте подмена не действует
+export const isLocal = ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname);
+export const dbUrl = (isLocal && localStorage.getItem('db')) || DB_URL;
+export const db = createReader(dbUrl);
