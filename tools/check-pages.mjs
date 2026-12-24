@@ -1,14 +1,29 @@
 // Проверка страниц в настоящем браузере, на базе для проверок.
-// node tools/check-pages.mjs [seed|big|down|empty] [--only=часть названия] [--shots=папка]
+// node tools/check-pages.mjs                 все проверки, части идут одновременно
+// node tools/check-pages.mjs seed|big|down|empty [--only=часть названия] [--part=1/2] [--shots=папка]
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { startFakeDb } from './fake-db.mjs';
 import { startEdge, startSite } from './browser.mjs';
 
 const args = process.argv.slice(2), option = name => args.find(a => a.startsWith(`--${name}=`))?.split('=')[1];
-const MODES = ['seed', 'big', 'down', 'empty'], mode = args.find(a => MODES.includes(a)) ?? 'seed';
+const MODES = ['seed', 'big', 'down', 'empty'], mode = args.find(a => MODES.includes(a));
+if (!mode) await runAll();
 const checks = { seed: [], big: [], down: [], empty: [] };
 const check = (modes, name, fn) => modes.split(' ').forEach(m => checks[m].push({ name, fn }));
+
+async function runAll() {
+  const parts = [['seed', '--part=1/2'], ['seed', '--part=2/2'], ['big'], ['down'], ['empty']];
+  const codes = await Promise.all(parts.map(part => new Promise(done => {
+    let out = '';
+    const child = spawn(process.execPath, [process.argv[1], ...part, ...args]);
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { out += d; });
+    child.on('exit', code => { console.log(out.trim()); done(code); });
+  })));
+  process.exit(codes.some(Boolean) ? 1 : 0);
+}
 
 /* ---------- помощники ---------- */
 let db, site, edge, page;
@@ -18,8 +33,8 @@ async function open(address, { width = DESK, lang = 'ru', height } = {}) {
   await page?.close();
   page = await edge.openPage({
     width, height: height ?? (width < 700 ? 740 : 900),
-    before: `localStorage.setItem('db', ${JSON.stringify(db.url)});
-      if (!sessionStorage.getItem('начато')) { sessionStorage.setItem('начато', '1'); localStorage.setItem('site_lang', '${lang}'); }`
+    before: `if (location.protocol === 'http:') { localStorage.setItem('db', ${JSON.stringify(db.url)});
+      if (!sessionStorage.getItem('начато')) { sessionStorage.setItem('начато', '1'); localStorage.setItem('site_lang', '${lang}'); } }`
   });
   await page.goto(`${site.url}/${address}`);
   await ready();
@@ -32,7 +47,12 @@ async function healthy() {
     const r = i.getBoundingClientRect(), seen = r.width && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
     return !seen || (i.complete && i.naturalWidth > 0);
   }));
-  const wide = await page.run(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  const wide = await page.run(() => {
+    scrollTo({ left: 9999, top: scrollY, behavior: 'instant' });
+    const x = scrollX;
+    scrollTo({ left: 0, top: scrollY, behavior: 'instant' });
+    return x;
+  });
   assert.equal(wide, 0, 'есть прокрутка вбок');
   assert.deepEqual(page.errors, []);
 }
@@ -155,7 +175,8 @@ check('seed', 'просмотр: клик, стрелки, «Назад»', asyn
   await page.run(() => history.forward());
   await page.until('«Вперёд» открывает снова', () => document.querySelector('.lb').open);
   await page.key('Escape');
-  await page.until('Esc закрывает и чистит адрес', () => !document.querySelector('.lb').open && !location.hash);
+  await page.until('Esc закрывает', () => !document.querySelector('.lb').open);
+  await page.until('Esc чистит адрес', () => !location.hash);
 });
 
 check('seed', 'просмотр: прямая ссылка, край списка, крестик', async () => {
@@ -178,6 +199,19 @@ check('seed', 'ссылка на фото, которое убрали с гла
   await page.until('открылось в галерее', () => location.pathname === '/gallery.html' && document.querySelector('.lb')?.open);
 });
 
+check('seed', 'просмотр и «Обо мне» открываются без рамки на крестике', async () => {
+  await open('gallery.html#p=p0002');
+  assert.equal(await page.run(() => document.activeElement.className), 'lb');
+  await open('');
+  await page.run(() => document.querySelector('[data-about]').click());
+  assert.equal(await page.run(() => document.activeElement.className), 'info');
+});
+
+check('seed', 'сама проверка замечает прокрутку вбок', async () => {
+  await open('');
+  await page.run(() => { document.querySelector('main').insertAdjacentHTML('beforeend', '<div style="width:1445px;height:1px"></div>'); });
+  await assert.rejects(healthy(), /прокрутка вбок/);
+});
 check('seed', 'просмотр на телефоне: фото целиком на экране', async () => {
   for (const id of ['p0000', 'p0001', 'p0004']) {
     await open(`gallery.html#p=${id}`, { width: PHONE });
@@ -271,7 +305,8 @@ check('down', '«Обновить» загружает фото, когда ба
 
 /* ---------- запуск ---------- */
 const only = option('only'), shots = option('shots');
-const list = checks[mode].filter(c => !only || c.name.includes(only));
+const [part, parts] = (option('part') ?? '1/1').split('/').map(Number);
+const list = checks[mode].filter((c, i) => (!only || c.name.includes(only)) && i % parts === part - 1);
 [db, site, edge] = await Promise.all([startFakeDb({ mode, port: 0 }), startSite(), startEdge()]);
 let failed = 0;
 for (const [i, { name, fn }] of list.entries()) {
